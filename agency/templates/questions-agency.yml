@@ -1,0 +1,22 @@
+# Questions `agency start` asks the owner. The AI (agency skill) suggests an answer for each from `suggest`;
+# the CLI shows `default` in a terminal. Skipped → defaults are used for these (an agency can always start).
+- key: name
+  ask: 'What is the agency called?'
+  suggest: 'the owner''s brand or "<Owner> Media"; offer 2-3 short names'
+  default: Agency
+- key: home
+  ask: 'Where should the agency live (its own folder / git repo)?'
+  suggest: '~/agency, or next to the owner''s projects (e.g. the folder that holds the product repos)'
+  default: ~/agency
+- key: providers
+  ask: 'Which AI tools may run agency roles, in preference order?'
+  suggest: 'the providers in <kit>/providers that are enabled; copy the order of an existing company.yml if there is one'
+  default: [claude, agy, opencode]
+- key: lead_family
+  ask: 'Which model family leads (producer, creative-director)? fact-checker and qc then use another family.'
+  suggest: 'the lead_family of the owner''s companies'
+  default: claude
+- key: optional_roles
+  ask: 'Hire any optional roles now (writer, localizer, recorder, publisher, brand-designer, social, static-designer)?'
+  suggest: 'none at first — core roles cover them; suggest localizer when a client has 3+ voice languages, brand-designer for a client with no media brand yet'
+  default: []

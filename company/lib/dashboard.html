@@ -1,0 +1,894 @@
+<meta charset="utf-8">
+<title>Company Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: an org chart "floor plan" on top, a live hand-off ticker beside it, the step script below. */
+:root{
+  --bg:#f3f4f7; --panel:#ffffff; --ink:#151a2b; --muted:#5d6479; --line:#cdd2de; --soft:#e7e9f0;
+  --accent:#e2533b; --accent-soft:#fde3dc; --gate:#b7791f; --gate-soft:#fbefd9; --ok:#2f8f5b;
+  --sess:#8f97b0; --claude:#c96442; --glm:#2f6fd6; --gemini:#138a84; --gpt:#6b4fbb;
+  --f-display:"Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --f-body:"IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1220; --panel:#171b2c; --ink:#e8eaf3; --muted:#9aa1b8; --line:#2e3450; --soft:#20253a;
+  --accent:#ff7a5f; --accent-soft:#3a2026; --gate:#e3a948; --gate-soft:#33291a; --ok:#5cc28a;
+  --sess:#5a6385; --claude:#e08a68; --glm:#6c9cf0; --gemini:#3cc0b8; --gpt:#a48ff0; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1220; --panel:#171b2c; --ink:#e8eaf3; --muted:#9aa1b8; --line:#2e3450; --soft:#20253a;
+  --accent:#ff7a5f; --accent-soft:#3a2026; --gate:#e3a948; --gate-soft:#33291a; --ok:#5cc28a;
+  --sess:#5a6385; --claude:#e08a68; --glm:#6c9cf0; --gemini:#3cc0b8; --gpt:#a48ff0; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5}
+.wrap{max-width:2400px;margin:0 auto;padding-inline:20px;padding-block:28px 48px;display:grid;gap:22px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px}
+h1{font-family:var(--f-display);font-weight:800;font-size:clamp(28px,4vw,40px);letter-spacing:-.02em;margin:0;line-height:1.05;text-wrap:balance}
+.sub{color:var(--muted);margin:6px 0 0;max-width:62ch}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.seg{display:inline-flex;background:var(--soft);border-radius:10px;padding:3px}
+.seg button,.btn{font:600 14px var(--f-body);border:0;background:transparent;color:var(--muted);padding:8px 14px;border-radius:8px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.btn{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.progress{flex:1;min-width:140px;height:4px;background:var(--soft);border-radius:4px;overflow:hidden}
+.progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
+
+.main{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.chartbox{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+.chart{position:relative;min-width:1180px;height:910px;zoom:var(--zoom,1)}
+.chart svg.wires{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.wires path{fill:none;stroke:var(--line);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.wires .live{stroke:var(--accent);stroke-width:2.5;stroke-dasharray:6 6;animation:march .6s linear infinite}
+@keyframes march{to{stroke-dashoffset:-12}}
+.band{position:absolute;left:1.5%;right:1.5%;border-radius:12px;border:1px dashed var(--line)}
+.band b{position:absolute;top:-9px;left:14px;background:var(--panel);padding:0 6px;font:500 11px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+
+.node{position:absolute;transform:translate(-50%,-50%);width:150px;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;padding:9px 11px;transition:border-color .3s, box-shadow .3s, transform .3s, opacity .3s;z-index:2}
+.node h3{margin:0;font:700 15px var(--f-display);letter-spacing:-.01em;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.node p{margin:2px 0 6px;font-size:12px;line-height:1.35;color:var(--muted)}
+.seats{display:contents}
+.seat{font:500 11px var(--f-mono);display:flex;align-items:center;gap:5px;line-height:1.3}
+.seat.bk{color:var(--muted);margin-top:2px}
+.node.top{width:170px;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.node.top p{color:color-mix(in srgb,var(--bg) 70%,transparent)}
+.node.small{width:136px}
+.tag{font:500 10px var(--f-mono);text-transform:uppercase;letter-spacing:.06em;padding:1px 6px;border-radius:5px;background:var(--gate-soft);color:var(--gate)}
+.node.active{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);transform:translate(-50%,-50%) scale(1.04)}
+.node.top.active{box-shadow:0 0 0 4px var(--accent-soft)}
+.chart.running .node:not(.active):not(.top){opacity:.55}
+
+.packet{position:absolute;z-index:5;transform:translate(-50%,-50%);background:var(--accent);color:#fff;font:500 11px var(--f-mono);padding:4px 9px;border-radius:999px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.2);pointer-events:none;opacity:0}
+
+.ticker{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:12px;position:absolute;top:16px;inset-inline-end:16px;width:340px;z-index:6;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+@media (max-width:980px){.ticker{position:static;width:auto;box-shadow:none}}
+.ticker .eyebrow{font:500 11px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.ticker h2{margin:0;font:700 21px var(--f-display);letter-spacing:-.01em;text-wrap:balance}
+.ticker .who{font:500 13px var(--f-mono);color:var(--accent)}
+.ticker .txt{margin:0;color:var(--ink)}
+.artifact{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:8px;padding:8px 10px;font:500 12px var(--f-mono);overflow-wrap:anywhere}
+.artifact::before{content:"";width:10px;height:12px;border:1.5px solid var(--muted);border-radius:2px;flex:none}
+.tk-close{position:absolute;top:10px;inset-inline-end:10px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);font:500 20px/1 var(--f-body);cursor:pointer}
+.tk-close:hover{background:var(--soft);color:var(--ink)}
+.tk-open{position:absolute;top:16px;inset-inline-end:16px;z-index:6;font:600 13px var(--f-body);background:var(--ink);color:var(--bg);border:0;border-radius:999px;padding:8px 14px;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+@media (max-width:980px){.tk-open{position:static;justify-self:start}}
+.ticker .eyebrow{padding-inline-end:30px}
+/* session rings: every AI role is its own session with its own context */
+.node.sess::after{content:"";position:absolute;inset:-8px;border:1.5px dashed var(--sess);border-radius:16px;pointer-events:none;transition:border-color .3s}
+.node.sess.active::after{border-color:var(--accent)}
+.node.top.sess::after{border-color:var(--ink)}
+.sesslbl{position:absolute;top:-17px;inset-inline-start:6px;font:500 9.5px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--panel);padding:0 4px;z-index:1}
+.shelf{position:absolute;left:2%;top:2.5%;width:37%;background:var(--soft);border-radius:12px;padding:12px 14px 14px;z-index:3}
+.shelf h5{margin:0 0 2px;font:700 14px var(--f-display);display:flex;align-items:center;gap:8px}
+.shelf h5::before{content:"";width:16px;height:12px;border:1.5px solid var(--muted);border-radius:2px 2px 3px 3px;border-top-width:4px}
+.shelf p{margin:0 0 10px;font-size:12px;color:var(--muted)}
+.shelf .files{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.chip{font:500 11px var(--f-mono);background:var(--panel);border:1.5px solid var(--line);border-radius:7px;padding:6px 7px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:border-color .3s, background .3s, transform .3s}
+.chip.on{border-color:var(--accent);background:var(--accent-soft);transform:translateY(-2px)}
+.chip.runs{border-style:dashed}
+.legend .ring{width:14px;height:10px;border:1.5px dashed var(--sess);border-radius:4px;display:inline-block}
+.io{display:grid;gap:6px;font-size:13px}
+.io div{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.io b{font:500 11px var(--f-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);min-width:52px}
+.io span{font:500 12px var(--f-mono);background:var(--soft);padding:2px 7px;border-radius:5px}
+.io .ctx{color:var(--muted);font-size:12.5px}
+.fs-btn{position:absolute;inset-inline-end:14px;bottom:14px;z-index:7;display:inline-flex;align-items:center;gap:8px;font:600 13px var(--f-body);background:var(--ink);color:var(--bg);border:0;border-radius:999px;padding:11px 16px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.fs-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.main:fullscreen,.main.fs{background:var(--bg);padding:16px;overflow:auto;align-content:start}
+.main.fs{position:fixed;inset:0;z-index:40}
+.main:fullscreen .chartbox,.main.fs .chartbox{height:calc(100vh - 32px);overflow:auto}
+.main:fullscreen .chart,.main.fs .chart{min-height:100%}
+.shelf-x{position:absolute;top:8px;inset-inline-end:8px;width:26px;height:26px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:500 18px/1 var(--f-body);cursor:pointer}
+.shelf-x:hover{background:var(--panel);color:var(--ink)}
+.btn[aria-pressed="true"]{background:var(--soft)}
+.zoombar{position:absolute;inset-inline-start:14px;bottom:14px;z-index:7;display:inline-flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.zoombar button{width:32px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--ink);font:600 17px/1 var(--f-body);cursor:pointer}
+.zoombar button:hover{background:var(--soft)}
+.zoombar output{min-width:52px;text-align:center;font:500 12px var(--f-mono);font-variant-numeric:tabular-nums;color:var(--muted);cursor:pointer}
+@media (max-width:980px){.zoombar{bottom:auto;top:14px}}
+@media (max-width:980px){.fs-btn{bottom:auto;top:14px}}
+.agency{position:absolute;top:58.3%;left:55%;right:3%;height:17.4%;border:1px dashed var(--line);border-radius:12px;padding:16px 12px 10px;z-index:2}
+.agency>b{position:absolute;top:-9px;left:14px;background:var(--panel);padding:0 6px;font:500 11px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.agency .crew{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;height:100%;align-content:center}
+.ag{font:600 12px var(--f-display);background:var(--panel);border:1.5px solid var(--line);border-radius:9px;padding:7px 6px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;transition:border-color .3s, box-shadow .3s, opacity .3s}
+.ag::after{content:"";position:absolute;inset:-5px;border:1.2px dashed var(--sess);border-radius:12px;pointer-events:none}
+.ag.active{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.ag.active::after{border-color:var(--accent)}
+.chart.running .ag:not(.active){opacity:.55}
+.agency-x{position:absolute;top:6px;inset-inline-end:6px;width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:500 17px/1 var(--f-body);cursor:pointer}
+.agency-x:hover{background:var(--soft);color:var(--ink)}
+.agency-open{position:absolute;top:58.3%;inset-inline-end:3%;z-index:3;font:600 12px var(--f-body);background:var(--panel);color:var(--ink);border:1px dashed var(--line);border-radius:999px;padding:6px 12px;cursor:pointer}
+#n-media{cursor:pointer}
+.gatebox{background:var(--gate-soft);color:var(--gate);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600}
+
+.steps{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px}
+.steps ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px}
+.steps li button{width:100%;text-align:left;display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:start;padding:10px;border:0;border-radius:10px;background:transparent;color:var(--ink);cursor:pointer;font:inherit}
+.steps li button:hover{background:var(--soft)}
+.steps li.on button{background:var(--accent-soft)}
+.steps .n{font:500 12px var(--f-mono);color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px}
+.steps li.on .n{color:var(--accent)}
+.steps .t{font-weight:600;font-size:14px;line-height:1.3}
+.steps .r{display:block;font:400 12px var(--f-mono);color:var(--muted);margin-top:2px}
+.steps li.gate .t::after{content:" · CEO";color:var(--gate);font:500 11px var(--f-mono)}
+
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+.rule{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.rule h4{margin:0 0 6px;font:700 16px var(--f-display)}
+.rule p,.rule li{margin:0;color:var(--muted);font-size:14px}
+.rule ul{margin:0;padding-left:18px;display:grid;gap:3px}
+.fall{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font:500 12px var(--f-mono)}
+.fall span{background:var(--soft);padding:4px 8px;border-radius:6px}
+.fall i{font-style:normal;color:var(--accent)}
+code{font-family:var(--f-mono);font-size:.92em;background:var(--soft);padding:1px 5px;border-radius:4px}
+/* Dashboard: tokens per role and work now, above the flow map. Data: the company-data JSON (company dashboard). */
+.dash{display:grid;gap:16px}
+.dash-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:2px}
+.kpi span{color:var(--muted);font-size:13px}
+.kpi b{font:700 24px var(--f-display);font-variant-numeric:tabular-nums}
+.dash-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
+@media (max-width:980px){.dash-grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.card h2{font:700 18px var(--f-display);margin:0 0 6px}
+.card h3{font:600 13px var(--f-body);margin:14px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+details.card>summary{cursor:pointer;list-style:none}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary h2{display:inline;margin:0}
+details.card>summary::before{content:"▸ ";color:var(--muted)}
+details.card[open]>summary::before{content:"▾ "}
+details.card[open]>summary{margin-bottom:8px}
+.note{color:var(--muted);font-size:13px;margin:0 0 8px}
+.tablewrap{overflow-x:auto}
+table.num{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+table.num th,table.num td{padding:6px 8px;border-bottom:1px solid var(--soft);text-align:right;white-space:nowrap}
+table.num thead th{color:var(--muted);font-weight:500;font-size:12px}
+table.num th[scope="row"],table.num .txt,table.num thead th:first-child{text-align:left}
+table.num td.txt{white-space:normal}
+table.num small{color:var(--muted);font-weight:400}
+table.num .empty{text-align:left;color:var(--muted)}
+.b{display:inline-block;width:80px;height:8px;background:var(--soft);border-radius:4px;vertical-align:middle;margin-right:6px}
+.b i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.wait,.run,.items{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.wait li{background:var(--gate-soft);border-radius:8px;padding:8px 10px}
+.it-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.it-top span{color:var(--muted);font:500 12px var(--f-mono)}
+.pbar{height:6px;background:var(--soft);border-radius:3px;margin-top:4px}
+.pbar i{display:block;height:100%;border-radius:3px;background:var(--ok)}
+.items .note{margin:4px 0 0}
+.map-h{font-family:var(--f-display);font-weight:800;font-size:clamp(22px,3vw,30px);letter-spacing:-.02em;margin:0;line-height:1.1}
+/* Live work: the open features on the map (data: items[].live, written by company dashboard; PLAN.md D8). */
+.live-only{display:none}
+body.live-mode .demo-only,body.live-mode .steps,body.live-mode #ticker,body.live-mode #tk-open,body.live-mode #packet{display:none!important}
+body.live-mode .feat-pick{display:inline-flex}
+body.live-mode .live-asof{display:inline}
+body.live-mode .livepanel{display:grid}
+.feat-pick{align-items:center;gap:6px;font:500 13px var(--f-body);color:var(--muted)}
+.feat-pick select{font:500 14px var(--f-body);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;max-width:min(70vw,360px)}
+.live-asof{font:500 12px var(--f-mono);color:var(--muted)}
+.live-asof a{color:inherit}
+.pin{position:absolute;z-index:6;transform:translate(-50%,0);display:inline-flex;align-items:center;gap:7px;max-width:320px;font:500 11px var(--f-mono);background:var(--ink);color:var(--bg);border:0;border-radius:999px;padding:5px 11px;white-space:nowrap;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.22)}
+.pin.up{transform:translate(-50%,-100%)}
+.pin span{overflow:hidden;text-overflow:ellipsis}
+.pin::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;animation:pulse 1.6s ease-in-out infinite}
+.pin.idle::before{animation:none;background:var(--muted)}
+.pin.gate::before{background:var(--gate)}
+@keyframes pulse{50%{opacity:.3}}
+.brief{position:absolute;z-index:8;width:300px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:13px;line-height:1.4;display:grid;gap:5px;transform:translate(-50%,0)}
+.brief.up{transform:translate(-50%,-100%)}
+.brief[hidden]{display:none}
+.brief h4{margin:0 0 2px;font:700 14px var(--f-display)}
+.brief div{display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px}
+.brief p{margin:0;overflow-wrap:anywhere}
+.brief p strong{font-weight:600}
+.brief b{font:500 10.5px var(--f-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding-top:2px}
+.brief span{overflow-wrap:anywhere}
+.livepanel{gap:14px}
+.feat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:12px;min-width:0}
+.feat-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}
+.feat-top h3{margin:0;font:700 17px var(--f-display);overflow-wrap:anywhere}
+.feat-top span{font:500 12px var(--f-mono);color:var(--muted)}
+.feat .note{margin:0}
+.rail{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.rail li{font:500 11px var(--f-mono);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border-top:3px solid var(--soft);padding-top:6px;text-align:center}
+.rail li.past{border-color:var(--ok);color:var(--ink)}
+.rail li.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+.rail li.on.gate{border-color:var(--gate);color:var(--gate)}
+.ftasks{list-style:none;margin:0;padding:0;display:grid}
+.ftasks li{display:grid;grid-template-columns:48px 64px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:6px 2px;border-bottom:1px solid var(--soft);font-size:14px}
+.ftasks .id{font:500 12px var(--f-mono)}
+.ftasks .ph{font:500 11px var(--f-mono);color:var(--muted)}
+.ftasks .tt{min-width:0}
+.ftasks .tt small{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.st{font:500 10.5px var(--f-mono);text-transform:uppercase;letter-spacing:.05em;padding:2px 7px;border-radius:5px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.st.done{color:var(--ok)}
+.st.building{background:var(--accent-soft);color:var(--ink)}
+.st.review{background:var(--gate-soft);color:var(--ink)}
+.st.blocked{background:var(--ink);color:var(--bg)}
+@media (max-width:640px){.rail{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:10px}.ftasks li{grid-template-columns:44px minmax(0,1fr) auto}.ftasks .ph{display:none}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<div class="wrap">
+  <section class="dash" aria-labelledby="dash-h">
+    <div class="dash-head">
+      <div>
+        <h1 id="dash-h"><span id="d-product">Company</span> dashboard</h1>
+        <p class="sub" id="d-asof">No data yet. Run <code>company dashboard</code> and publish the page it writes.</p>
+      </div>
+      <div class="seg" id="period" role="group" aria-label="Period">
+        <button id="p-all" aria-pressed="true">All time</button>
+        <button id="p-30" aria-pressed="false">Last 30 days</button>
+      </div>
+    </div>
+    <div class="kpis" id="d-kpis"></div>
+    <div class="dash-grid">
+      <div class="card">
+        <h2>Spend by role</h2>
+        <p class="note" id="d-note"></p>
+        <div class="tablewrap"><table class="num" id="d-roles"></table></div>
+      </div>
+      <div class="card">
+        <h2>Work now</h2>
+        <div id="d-work"><p class="note">No data yet.</p></div>
+      </div>
+    </div>
+    <details class="card">
+      <summary><h2>By seat</h2></summary>
+      <div class="tablewrap"><table class="num" id="d-seats"></table></div>
+    </details>
+    <details class="card">
+      <summary><h2>Most expensive work folders</h2></summary>
+      <div class="tablewrap"><table class="num" id="d-top"></table></div>
+    </details>
+  </section>
+  <header>
+    <div>
+      <h2 class="map-h">How the company works</h2>
+      <p class="sub">Every change goes through this team of AI roles. You are the CEO; the session you talk to only routes. Press play to watch a request travel through the company.</p>
+    </div>
+    <div class="legend" aria-label="Model families">
+      <span><i class="ring"></i>own session</span>
+      <span><i class="dot" style="background:var(--claude)"></i>claude</span>
+      <span><i class="dot" style="background:var(--glm)"></i>glm</span>
+      <span><i class="dot" style="background:var(--gemini)"></i>gemini</span>
+      <span><i class="dot" style="background:var(--gpt)"></i>gpt</span>
+      <span id="legend-down" hidden></span>
+    </div>
+  </header>
+
+  <div class="controls">
+    <div class="seg" id="modes" role="group" aria-label="What the map shows">
+      <button data-mode="live" aria-pressed="false">Live work</button>
+      <button data-mode="demo" aria-pressed="true">How it works</button>
+    </div>
+    <label class="live-only feat-pick">Feature <select id="feat"></select></label>
+    <span class="live-only live-asof" id="live-asof"></span>
+    <div class="seg demo-only" id="flows" role="group" aria-label="Choose a flow">
+      <button id="f-feature" aria-pressed="true" data-flow="feature">New feature</button>
+      <button id="f-small" aria-pressed="false" data-flow="small">Small change</button>
+      <button id="f-bug" aria-pressed="false" data-flow="bug">Bug from qa</button>
+      <button id="f-media" aria-pressed="false" data-flow="media">Media video</button>
+    </div>
+    <button class="btn primary demo-only" id="play">Pause</button>
+    <button class="btn demo-only" id="prev" aria-label="Previous step">←</button>
+    <button class="btn demo-only" id="next" aria-label="Next step">→</button>
+    <button class="btn" id="files-btn" aria-pressed="true" aria-controls="shelf">Files: shown</button>
+    <div class="progress demo-only" aria-hidden="true"><i id="bar"></i></div>
+  </div>
+
+  <div class="main">
+    <div class="chartbox">
+      <div class="chart running" id="chart">
+        <svg class="wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M50 8.8 V15"/>
+          <path d="M50 23.9 V37.3 M10 37.3 H90 M10 37.3 V39.4 M30 37.3 V39.4 M50 37.3 V39.4 M70 37.3 V39.4 M90 37.3 V39.4"/>
+          <path id="agency-wire" d="M90 52.3 V58.3"/>
+          <path d="M30 51.7 V56.1 M16 56.1 H44 M16 56.1 V60 M30 56.1 V60 M44 56.1 V60"/>
+          <polyline id="liveline" class="live" points="" style="display:none;fill:none" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <div class="band" style="top:58.3%;height:17.4%;left:8%;right:48.5%"><b>Lead's crew</b></div>
+        <button class="agency-open" id="agency-open" hidden aria-controls="agency">+ Media Agency crew</button>
+        <div class="agency" id="agency"><button class="agency-x" id="agency-x" aria-label="Collapse the Media Agency crew">−</button><b>Media Agency crew · under contract</b><div class="crew"><div class="ag" id="a-producer" title="producer">producer</div><div class="ag" id="a-cd" title="creative-director">creative-director</div><div class="ag" id="a-writer" title="writer">writer</div><div class="ag" id="a-fact" title="fact-checker">fact-checker</div><div class="ag" id="a-localizer" title="localizer">localizer</div><div class="ag" id="a-recorder" title="recorder">recorder</div><div class="ag" id="a-motion" title="motion-builder">motion-builder</div><div class="ag" id="a-audio" title="audio">audio</div><div class="ag" id="a-qc" title="qc">qc</div><div class="ag" id="a-publisher" title="publisher">publisher</div></div></div>
+        <div class="band" style="top:80.5%;height:18.8%;left:23%;right:23%"><b>On call · any role can use them</b></div>
+        <div class="shelf" id="shelf">
+          <button class="shelf-x" id="shelf-x" aria-label="Hide the work folder and its lines">×</button>
+          <h5>Work folder · the only shared memory</h5>
+          <p>Roles never see each other's chat. They pass work by writing and reading these files.</p>
+          <div class="files">
+            <div class="chip" id="c-request">REQUEST.md</div>
+            <div class="chip" id="c-spec">SPEC.md</div>
+            <div class="chip" id="c-plan">PLAN.md</div>
+            <div class="chip" id="c-tasks">tasks/T01.md</div>
+            <div class="chip" id="c-reviews">reviews/*.md</div>
+            <div class="chip" id="c-qa">QA.md</div>
+            <div class="chip" id="c-bug">QA-BUG-01.md</div>
+            <div class="chip" id="c-release">RELEASE.status</div>
+            <div class="chip" id="c-media">handoff.md</div>
+            <div class="chip runs" id="c-runs" title="Written only by company run, one row per role run">RUNS.md</div>
+            <div class="chip" id="c-status">STATUS.md</div>
+            <div class="chip runs" id="c-sessions" title="Builder session ids, used for one resume inside the cache window">sessions.json</div>
+          </div>
+        </div>
+        <div id="nodes"></div>
+        <div class="packet" id="packet">REQUEST.md</div>
+        <div id="pins"></div>
+        <div class="brief" id="brief" role="tooltip" hidden></div>
+      </div>
+    </div>
+
+    <button class="fs-btn" id="fs-btn" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="fs-ico" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span id="fs-lbl">Full screen</span></button>
+    <div class="zoombar" role="group" aria-label="Zoom the chart">
+      <button id="z-out" aria-label="Zoom out">−</button>
+      <output id="z-val" title="Reset zoom" tabindex="0">100%</output>
+      <button id="z-in" aria-label="Zoom in">+</button>
+    </div>
+    <button class="tk-open" id="tk-open" hidden aria-controls="ticker">Show step details</button>
+    <aside class="ticker" id="ticker" aria-live="polite">
+      <button class="tk-close" id="tk-close" aria-label="Close step details" aria-controls="ticker">×</button>
+      <div class="eyebrow" id="tk-step">Step 1 of 13</div>
+      <h2 id="tk-title">—</h2>
+      <div class="who" id="tk-who">—</div>
+      <p class="txt" id="tk-text">—</p>
+      <div class="io" id="tk-io"></div>
+      <div class="artifact" id="tk-art">—</div>
+      <div class="gatebox" id="tk-gate" hidden>Waits for you</div>
+    </aside>
+  </div>
+
+  <nav class="steps" aria-label="Steps"><ol id="steps"></ol></nav>
+  <section class="livepanel live-only" id="livepanel" aria-label="Live work"></section>
+
+  <section class="rules">
+    <div class="rule">
+      <h4>Who picks the model</h4>
+      <p>Roles ask for a tier, never a model. <code>company seat</code> resolves it. The reviewer always comes from a different family than the lead, so the code is checked by a second brain.</p>
+    </div>
+    <div class="rule">
+      <h4>When a model is down</h4>
+      <p>A run that hits a quota or outage moves on by itself, and every hop is logged in <code>RUNS.md</code>.</p>
+      <div class="fall"><span>same model, other tool</span><i>→</i><span>backup seat</span><i>→</i><span>company down &lt;family&gt;</span></div>
+    </div>
+    <div class="rule">
+      <h4>Who holds what context</h4>
+      <p>Each role starts as a fresh session that knows only the files it is pointed at. The orchestrator gets a short final report at most, never a role's working; the lead runs the builders, so their output never reaches your chat. Long work starts headless in a new session so your chat stays small.</p>
+    </div>
+    <div class="rule">
+      <h4>What proves who did the work</h4>
+      <p>Only <code>company run</code> writes <code>RUNS.md</code>. A role with no row there did not run on its seat. The final report to you is read from it, not from what an agent says.</p>
+    </div>
+    <div class="rule">
+      <h4>What always waits for you</h4>
+      <ul>
+        <li>Approving a SPEC</li>
+        <li>Choosing the path for a small change</li>
+        <li>Releasing a feature (bug fixes ship on their own)</li>
+        <li>Anything on the board under "Waiting for CEO"</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<script type="application/json" id="company-data">{}</script>
+<script>
+// The dashboard sections; called again with fresh data by the live view (dashboard.json, when served locally).
+function dashRender(D) {
+  D = D || {};
+  const el = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const tok = n => n == null ? '–' : n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M'
+    : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n));
+  const usd = x => x == null ? '–' : x >= 10 ? '$' + Math.round(x).toLocaleString('en-US') : '$' + x.toFixed(2);
+  const num = n => (n || 0).toLocaleString('en-US');
+  const est = r => r.estimated ? '~' : '';
+  function table(t, head, rows) {
+    t.innerHTML = '<thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
+      + (rows.length ? rows.join('') : '<tr><td colspan="' + head.length + '" class="empty">No runs in this period.</td></tr>')
+      + '</tbody>';
+  }
+  function render(T) {
+    if (!T) return;
+    el('d-kpis').innerHTML = [['Runs', num(T.runs)], ['Tokens', tok(T.tokens)], ['Cost (API equivalent)', usd(T.usd)],
+      ['Runs without token data', num(T.unknown)]]
+      .map(([k, v]) => '<div class="kpi"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>').join('');
+    el('d-note').textContent = 'Since ' + (T.since || '–') + '. '
+      + (T.estimated ? T.estimated + ' of ' + T.known + ' runs with token data are estimates from past session logs (marked ~). ' : '')
+      + 'Averages count only runs with token data.';
+    const max = Math.max(0, ...T.roles.map(r => r.usd));
+    table(el('d-roles'), ['Role', 'Runs', 'Avg tokens / run', 'Avg cost / run', 'Cost', 'Share'], T.roles.map(r =>
+      '<tr><th scope="row">' + esc(r.role)
+      + ((r.via || []).some(v => v !== 'company run') ? ' <small>' + esc(r.via.join(', ')) + '</small>' : '') + '</th>'
+      + '<td>' + num(r.runs) + (r.unknown ? ' <small>(' + num(r.unknown) + ' unknown)</small>' : '') + '</td>'
+      + '<td>' + est(r) + tok(r.avg_tokens) + '</td><td>' + est(r) + usd(r.avg_usd) + '</td><td>' + usd(r.usd) + '</td>'
+      + '<td><span class="b"><i style="width:' + (max ? Math.max(2, r.usd / max * 100) : 0) + '%"></i></span>'
+      + Math.round((r.share || 0) * 100) + '%</td></tr>'));
+    table(el('d-seats'), ['Role', 'Seat', 'Runs', 'Avg tokens / run', 'Avg cost / run', 'Cost'], T.seats.map(r =>
+      '<tr><th scope="row">' + esc(r.role) + '</th><td class="txt">' + esc(r.seat) + '</td><td>' + num(r.runs)
+      + (r.unknown ? ' <small>(' + num(r.unknown) + ' unknown)</small>' : '') + '</td><td>' + est(r) + tok(r.avg_tokens)
+      + '</td><td>' + est(r) + usd(r.avg_usd) + '</td><td>' + usd(r.usd) + '</td></tr>'));
+    table(el('d-top'), ['Work folder', 'Runs', 'Cost', 'By role'], T.work.map(r =>
+      '<tr><th scope="row" class="txt">' + esc(r.work) + '</th><td>' + num(r.runs) + '</td><td>' + usd(r.usd)
+      + '</td><td class="txt">' + Object.entries(r.roles || {}).sort((a, b) => b[1] - a[1]).slice(0, 4)
+        .map(([k, v]) => esc(k) + ' ' + usd(v)).join(' · ') + '</td></tr>'));
+  }
+  function work() {
+    const w = D.waiting || [], r = D.running || [], st = D.stopped || [], it = (D.items || []).filter(i => !i.finished);
+    let h = '';
+    const plain = s => esc(String(s ?? '').replace(/\*\*|`/g, ''));
+    if (w.length) h += '<h3>Waiting for you (' + w.length + ')</h3><ul class="wait">'
+      + w.slice(0, 5).map(x => '<li>' + plain(x.text) + '</li>').join('') + '</ul>'
+      + (w.length > 5 ? '<p class="note">+ ' + (w.length - 5) + ' more on the board (company/STATUS.md).</p>' : '');
+    if (r.length) h += '<h3>Running now (' + r.length + ')</h3><ul class="run">' + r.map(x => '<li><b>' + esc(x.role)
+      + (x.task ? ' ' + esc(x.task) : '') + '</b> · ' + esc(x.slug) + ' · ' + esc(x.seat) + ' · ' + num(x.minutes)
+      + ' min</li>').join('') + '</ul>';
+    if (st.length) h += '<h3>Stopped, no exit recorded (' + st.length + ')</h3><ul class="run">' + st.map(x => '<li><b>'
+      + esc(x.role) + (x.task ? ' ' + esc(x.task) : '') + '</b> · ' + esc(x.slug) + ' · ' + esc(x.seat) + ' · started '
+      + esc(x.since) + ', process gone</li>').join('') + '</ul><p class="note">company runs reconcile closes them in the log (also nightly).</p>';
+    h += '<h3>Active work (' + it.length + ')</h3>' + (it.length ? '<ul class="items">' + it.map(x =>
+      '<li><div class="it-top"><b>' + esc(x.name || x.slug) + '</b><span>' + esc(x.stage) + ' · ' + num(x.percent)
+      + '%</span></div><div class="pbar"><i style="width:' + Math.min(100, x.percent || 0) + '%"></i></div>'
+      + (x.next ? '<p class="note">Next: ' + esc(x.next) + '</p>' : '') + '</li>').join('') + '</ul>'
+      : '<p class="note">Nothing active.</p>');
+    el('d-work').innerHTML = h;
+  }
+  function setPeriod(p) {
+    el('p-all').setAttribute('aria-pressed', String(p !== '30'));
+    el('p-30').setAttribute('aria-pressed', String(p === '30'));
+    render(p === '30' ? D.tokens_30d : D.tokens);
+    try { localStorage.setItem('dashPeriod', p); } catch (e) {}
+  }
+  if (D.product) { el('d-product').textContent = D.product; document.title = D.product + ' Company'; }
+  if (D.tokens) {
+    el('d-asof').textContent = 'Data as of ' + (D.generated || '–') + ', from the company’s run log (company dashboard).';
+    let p = 'all';
+    try { p = localStorage.getItem('dashPeriod') || 'all'; } catch (e) {}
+    el('p-all').onclick = () => setPeriod('all');
+    el('p-30').onclick = () => setPeriod('30');
+    setPeriod(p);
+    work();
+  } else {
+    el('p-all').disabled = el('p-30').disabled = true;
+  }
+}
+let COMPANY = {};
+try { COMPANY = JSON.parse(document.getElementById('company-data').textContent || '{}'); } catch (e) { COMPANY = {}; }
+dashRender(COMPANY);
+</script>
+<script>
+const N = {
+  ceo:{x:50,y:5.45,cls:'top',name:'CEO',desc:'You. Ask, approve, decide.'},
+  orch:{x:50,y:19.45,cls:'top',name:'Orchestrator',desc:'The session you talk to. Routes, never edits product code.'},
+  pm:{x:10,y:45.55,name:'pm',desc:'Writes the SPEC: what and why.',seat:[['gpt','gpt-6-luna']],bk:'gemini-4-neon-high'},
+  lead:{x:30,y:45.55,name:'lead',desc:'Plans, writes tasks, merges.',seat:[['claude','opus-5-5']],bk:'gemini-4-neon-high'},
+  qa:{x:50,y:45.55,name:'qa',desc:'Checks every SPEC criterion.',seat:[['claude','opus-5-5']],bk:'gemini-4-neon-high'},
+  devops:{x:70,y:45.55,name:'devops',desc:'Versions, deploys, publishing.',seat:[['glm','glm-5.4']],bk:'claude-sonnet-5-5'},
+  media:{x:90,y:45.55,name:'media',desc:'Keeps videos true. Media Agency.',seat:[['claude','opus-5-5']],bk:'gemini-4-neon-high',tag:'paused'},
+  db:{x:16,y:66.9,name:'db-architect',desc:'Plans any data-layer change.',seat:[['gpt','gpt-6-luna']],bk:'gemini-4-neon-high',small:1},
+  builder:{x:30,y:66.9,name:'builder',desc:'Does one task, pastes proof.',seat:[['glm','5.3-flash · low'],['glm','5.3 · mid']],bk:'claude-haiku-5-5 / claude-sonnet-5-5',small:1},
+  reviewer:{x:44,y:66.9,name:'reviewer',desc:'Reviews the whole branch once.',seat:[['gpt','gpt-6-luna']],bk:'glm-5.4',small:1},
+  security:{x:34,y:90.55,name:'security',desc:'Weekly + on-demand reviews.',seat:[['gpt','gpt-6-luna']],bk:'gemini-4-neon-high',small:1},
+  scout:{x:50,y:90.55,name:'scout',desc:'Read-only code search.',seat:[['glm','5.3-flash']],bk:'gemini-4-neon-low',small:1},
+  runner:{x:66,y:90.55,name:'runner',desc:'Runs long tests and builds.',seat:[['claude','haiku-5-5']],bk:'glm-5.3-flash',small:1},
+};
+const fam = f => `var(--${String(f).replace(/[^a-z0-9-]/gi, '')})`;
+const escS = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const host = document.getElementById('nodes');
+for (const [id,n] of Object.entries(N)){
+  n.seat0 = n.seat; n.bk0 = n.bk;  // the fallback, used when the data has no seat for the role
+  const el = document.createElement('div');
+  el.className = 'node '+(n.cls||'')+(n.small?' small':'')+(id!=='ceo'?' sess':'');
+  el.id = 'n-'+id;
+  el.style.left = n.x+'%'; el.style.top = n.y+'%';
+  el.innerHTML = (id==='orch'?'<span class="sesslbl">your chat</span>':id!=='ceo'?'<span class="sesslbl">own session</span>':'')+`<h3>${n.name}${n.tag?`<span class="tag">${n.tag}</span>`:''}</h3><p>${n.desc}</p>`+
+    `<div class="seats" id="seats-${id}"></div>`;
+  host.appendChild(el);
+}
+// The real seats (COMPANY.seats from `company dashboard`, resolved like `company seat`); N's values are the
+// fallback. Called at load and after every live data refresh.
+function renderSeats(){
+  const S = (COMPANY.seats || {}).roles || {};
+  for (const [id,n] of Object.entries(N)){
+    const box = document.getElementById('seats-'+id);
+    if (!box) continue;
+    const s = S[id === 'db' ? 'db-architect' : id];
+    const real = s && s.seat && s.seat.length;
+    const seat = real ? s.seat.map(([f,m,t]) => [f, s.seat.length > 1 ? m + ' · ' + t : m]) : (n.seat0 || []);
+    const bk = real ? ((s.backup || []).join(' / ') || null) : n.bk0;
+    box.innerHTML = seat.map(([f,m])=>`<div class="seat"><i class="dot" style="background:${fam(f)}"></i>${escS(m)}</div>`).join('')+
+      (bk?`<div class="seat bk">backup · ${escS(bk)}</div>`:'');
+  }
+  const down = (COMPANY.seats || {}).down || [];
+  const e = document.getElementById('legend-down');
+  e.hidden = !down.length;
+  e.textContent = down.length ? 'down: ' + down.join(', ') : '';
+}
+renderSeats();
+
+const FLOWS = {
+  feature:[
+    {f:'ceo',t:'orch',p:['ceo','orch','f:request'],title:'You ask for something new',text:'The orchestrator opens a work folder and writes your words down before reading any code.',art:'company/work/2026-10-14-<slug>/',pk:'REQUEST.md'},
+    {f:'orch',t:'pm',p:['orch','f:request','pm','f:spec'],title:'pm writes the SPEC',text:'Started as a new session pointed at REQUEST.md. Users, purpose and testable acceptance criteria: what and why, never how.',art:'SPEC.md',pk:'SPEC.md'},
+    {f:'pm',t:'ceo',p:['f:spec','orch','ceo'],title:'You approve the SPEC',text:'The pm session is already gone. The orchestrator shows you the file; nothing gets built until you say yes.',art:'SPEC.md → approved',pk:'approve?',gate:1},
+    {f:'orch',t:'lead',p:['orch','f:spec','lead','f:plan'],title:'lead starts in a fresh session',text:'Headless, in its own worktree and branch. It reads the SPEC and the code once, then writes the plan.',art:'git worktree ../app-<slug> · task/<slug>',pk:'PLAN.md'},
+    {f:'lead',t:'db',p:['lead','f:spec','db','f:plan'],title:'db-architect plans the data layer',text:'Only when the feature touches entities, migrations or enums. Its own session writes DB rules into the plan docs.',art:'DB rules + execution doc',pk:'schema?'},
+    {f:'lead',t:'builder',p:['lead','f:tasks','builder'],title:'lead writes tasks for builders',text:'One file per task: exact files, exact change, "Done when", "Do not touch". Each builder session sees only its task file.',art:'tasks/T01.md … Tn.md',pk:'T01.md'},
+    {f:'builder',t:'lead',p:['builder','f:tasks','lead'],title:'builder returns proof',text:'Build and test output pasted into the task status. If anything is unclear it stops with BLOCKED instead of guessing.',art:'T01 proof · or BLOCKED',pk:'proof'},
+    {f:'lead',t:'qa',p:['lead','f:spec','qa','f:qa'],title:'qa prepares the tests',text:'Beside the first builders, a new qa session writes QA-PLAN.md and one test per acceptance criterion on its own branch. Nothing runs yet.',art:'QA-PLAN.md · task/<slug>-qa',pk:'QA-PLAN.md'},
+    {f:'lead',t:'reviewer',p:['lead','f:plan','reviewer','f:reviews'],title:'reviewer checks the whole branch',text:'Once per feature, from a different model family than the lead, against the PLAN and the SPEC.',art:'git diff main…task/<slug>',pk:'diff'},
+    {f:'reviewer',t:'lead',p:['reviewer','f:reviews','lead'],title:'APPROVE, or numbered fixes',text:'CHANGES go back as new tasks for the builder until the reviewer approves. Then the lead merges to main.',art:'APPROVE → merge to main',pk:'APPROVE'},
+    {f:'lead',t:'qa',p:['lead','f:spec','qa','f:qa'],title:'qa verifies against the SPEC',text:'At the hand-off its tests are already written: it rebases them on main, the runner runs every one, and it reports with evidence.',art:'QA.md',pk:'verify'},
+    {f:'qa',t:'devops',p:['qa','f:qa','devops','f:release'],title:'devops releases',text:'Features ship only with your OK. Gate, deploy, verify, publish the client, mark comments live.',art:'tasks/RELEASE.status.md',pk:'release',gate:1},
+    {f:'devops',t:'media',p:['devops','f:release','media','f:media'],title:'media hand-off',text:'User-visible changes go to media so videos stay true. Media is paused right now, so it lands in the backlog.',art:'handoffs/ · MEDIA-BACKLOG.md',pk:'hand-off'},
+    {f:'orch',t:'ceo',p:['f:runs','orch','f:status','ceo'],title:'Report to you',text:'Read from RUNS.md and the board, not from what an agent says: what changed, which roles and models did it, what waits for you.',art:'RUNS.md · company/STATUS.md',pk:'report'},
+  ],
+  bug:[
+    {f:'qa',t:'qa',p:['qa','f:bug'],title:'qa files a bug',text:'A product bug, sorted from test bugs, environment and flakes. qa never fixes product code: it writes repro steps and the bug starts as queued.',art:'QA-BUG-01.md · Status: queued · To: lead',pk:'QA-BUG'},
+    {f:'orch',t:'lead',p:['orch','f:bug','lead','f:tasks'],title:'lead bug run',text:'A fresh lead run reads the bug file and writes fix tasks. Data-layer fixes call the db-architect first.',art:'tasks/T07b.md · bug → fixing',pk:'T07b.md'},
+    {f:'lead',t:'builder',p:['f:tasks','builder','f:sessions'],title:'builder fixes it',text:'A new builder session reads only the fix task. company run saves its session id so it can be resumed once.',art:'opencode ses_… / claude session id',pk:'fix'},
+    {f:'builder',t:'lead',p:['builder','f:tasks','lead'],title:'proof back to the lead',text:'The lead re-runs "Done when" itself and finds a small gap in the same task.',art:'T07b.status.md',pk:'proof'},
+    {f:'lead',t:'builder',p:['lead','f:sessions','builder'],title:'Resume the same builder once',text:'Same task, same model, inside the cache window (Claude 50 min, GLM 5 min), so the session continues with its memory warm. Later, larger or another task: a fresh run instead.',art:'company run builder --resume',pk:'resume'},
+    {f:'builder',t:'lead',p:['builder','f:tasks','lead'],title:'Fix accepted',text:'The resumed run gets its own RUNS.md row marked resume. The lead accepts the task.',art:'RUNS.md · resume row',pk:'proof'},
+    {f:'lead',t:'reviewer',p:['lead','f:tasks','reviewer','f:reviews'],title:'reviewer checks the fix diff',text:'New rule: a fix after qa gets its own short review, of the fix diff only, from a different family than the lead.',art:'REVIEW-fix-T07b-gemini.md',pk:'diff'},
+    {f:'lead',t:'devops',p:['f:reviews','lead','devops','f:release'],title:'Merge and ship',text:'Merged to main. A bug fix ships without asking; a bug found on production waits for this deploy.',art:'bug → fixed <commit>',pk:'ship'},
+    {f:'qa',t:'qa',p:['f:bug','qa','f:bug'],title:'qa re-checks its bug',text:'New rule: only qa closes a bug it filed. A new qa session repeats the repro steps: verified, or reopened back to the lead.',art:'QA-BUG-01.md · verified | reopened',pk:'re-check'},
+    {f:'orch',t:'ceo',p:['f:runs','orch','ceo'],title:'Report to you',text:'Which roles and models fixed it, from RUNS.md, and the bug\'s final status.',art:'RUNS.md · company/STATUS.md',pk:'report'},
+  ],
+  media:[
+    {f:'devops',t:'media',p:['devops','f:media','media'],title:'Hand-off reaches media',text:'Any user-visible change is handed to media so the videos stay true. The media seat is a contract with the Media Agency. Paused right now: hand-offs wait in MEDIA-BACKLOG.',art:'app-media/handoffs/<date>-<slug>.md',pk:'hand-off'},
+    {f:'media',t:'a:producer',p:['f:media','media','a:producer'],title:'producer opens a brief',text:'Maps which videos became false and proposes new ones. Updates to existing videos skip the storyboard approval.',art:'agency/work/<brief>/ · impact map',pk:'brief'},
+    {f:'a:producer',t:'a:cd',p:['a:producer','a:cd'],title:'Storyboard',text:'Scenes, shots and on-screen text. Every video opens with the 6 s entry card and ends with the Story closer.',art:'storyboards/NN-<name>/storyboard.md',pk:'storyboard'},
+    {f:'a:cd',t:'ceo',p:['a:cd','orch','ceo'],title:'You approve the storyboard',text:'Needed for new videos only. Updates that just keep a video true go straight on.',art:'storyboard → approved',pk:'approve?',gate:1},
+    {f:'a:cd',t:'a:writer',p:['a:cd','a:writer','a:localizer'],title:'Scripts per voice language',text:'English is the source; Arabic is adapted, not translated: Egyptian, male narrator, technical terms said in English.',art:'script.en.md · script.ar.md',pk:'script'},
+    {f:'a:writer',t:'a:fact',p:['a:localizer','a:fact'],title:'Facts before pixels',text:'The script is checked against the real product before anything is recorded or rendered.',art:'fact-check.md',pk:'check'},
+    {f:'a:fact',t:'a:recorder',p:['a:fact','a:recorder'],title:'Record the real UI',text:'Playwright drives the product headless with the demo brand "Company Name". The UI stays English in every language version.',art:'recordings/*.webm',pk:'record'},
+    {f:'a:recorder',t:'a:audio',p:['a:recorder','a:audio'],title:'Voice and captions',text:'English: Kokoro am_puck. Arabic: the Egyptian narrator. Captions and transcripts per voice language.',art:'voice/*.wav · captions.srt',pk:'voice'},
+    {f:'a:audio',t:'a:motion',p:['a:audio','a:motion'],title:'Build the motion',text:'HyperFrames compositions: slides, callouts and the recording, timed to the voice.',art:'motion/compositions/',pk:'motion'},
+    {f:'a:motion',t:'a:motion',p:['a:motion'],title:'Render the video',text:'Only scenes that changed are re-rendered, to keep token and compute cost down. EN and AR cuts.',art:'out/<video>.<lang>.mp4',pk:'render'},
+    {f:'a:motion',t:'a:qc',p:['a:motion','a:qc','a:fact'],title:'qc and fact-check the cut',text:'Sampled frames, caption sync, glossary terms, and the facts once more on the final cut.',art:'QC.md',pk:'qc'},
+    {f:'a:qc',t:'ceo',p:['a:qc','orch','ceo'],title:'You approve the video',text:'Watched on your phone. Approved outputs are never overwritten later.',art:'Unlisted preview link',pk:'approve?',gate:1},
+    {f:'ceo',t:'a:publisher',p:['ceo','a:publisher'],title:'Publish',text:'Where the client profile says: YouTube, website, social cuts.',art:'YouTube · website',pk:'publish'},
+    {f:'a:publisher',t:'a:producer',p:['a:publisher','a:producer','f:status'],title:'Close the brief',text:'The producer closes the brief and the hand-off, and the board shows the new videos.',art:'hand-off → done · STATUS.md',pk:'done'},
+  ],
+  mediaShort:[
+    {f:'devops',t:'media',p:['devops','f:media','media'],title:'Hand-off reaches media',text:'Any user-visible change is handed to media so the videos stay true. Paused right now: hand-offs wait in MEDIA-BACKLOG.',art:'app-media/handoffs/<date>-<slug>.md',pk:'hand-off'},
+    {f:'media',t:'media',p:['media'],title:'Agency: brief and storyboard',text:'Inside the separate Media Agency: the producer maps which videos became false, the creative-director storyboards new ones.',art:'agency/work/<brief>/ · storyboard.md',pk:'storyboard'},
+    {f:'media',t:'ceo',p:['media','orch','ceo'],title:'You approve the storyboard',text:'New videos only. Updates that keep a video true go straight on.',art:'storyboard → approved',pk:'approve?',gate:1},
+    {f:'media',t:'media',p:['media'],title:'Agency: produce the video',text:'Scripts per language, fact-check, recording, voice, motion, render, qc. Expand the agency crew to watch each step.',art:'out/<video>.<lang>.mp4',pk:'render'},
+    {f:'media',t:'ceo',p:['media','orch','ceo'],title:'You approve the video',text:'Watched on your phone. Approved outputs are never overwritten later.',art:'Unlisted preview link',pk:'approve?',gate:1},
+    {f:'ceo',t:'media',p:['ceo','media','f:status'],title:'Publish and close',text:'Published where the client profile says, then the brief and the hand-off close.',art:'YouTube · website · STATUS.md',pk:'publish'},
+  ],
+  small:[
+    {f:'ceo',t:'orch',p:['ceo','orch','f:request'],title:'You ask for a small fix',text:'A bug, a copy tweak, one component. The work folder is opened first, as always.',art:'company/work/2026-10-14-<slug>/',pk:'REQUEST.md'},
+    {f:'orch',t:'ceo',p:['orch','ceo'],title:'Which way?',text:'The orchestrator gives its one-line reading and asks: full company flow, or builder + reviewer only.',art:'one question, all small changes at once',pk:'which way?',gate:1},
+    {f:'orch',t:'builder',p:['orch','f:tasks','builder'],title:'One task file for a builder',text:'Written from the TASK template. The builder session starts empty and reads only this file.',art:'tasks/T01.md · tier low or mid',pk:'T01.md'},
+    {f:'builder',t:'orch',p:['builder','f:tasks','orch'],title:'builder returns proof',text:'Works in its own worktree and pastes the test output, or stops with BLOCKED.',art:'T01 proof',pk:'proof'},
+    {f:'orch',t:'orch',p:['orch'],title:'Orchestrator re-runs "Done when"',text:'It does not take the builder\'s word for it. It runs the check itself.',art:'Done-when re-run',pk:'re-run'},
+    {f:'orch',t:'reviewer',p:['orch','f:tasks','reviewer','f:reviews'],title:'reviewer reads the diff',text:'A different model family from the one that wrote it, in its own session.',art:'review-T01.md',pk:'diff'},
+    {f:'reviewer',t:'orch',p:['reviewer','f:reviews','orch','f:status'],title:'APPROVE → merge',text:'Merged to main, worktree removed, board updated.',art:'main · company/STATUS.md',pk:'APPROVE'},
+    {f:'orch',t:'devops',p:['orch','f:tasks','devops','f:release'],title:'devops ships the fix',text:'Reviewed bug fixes release without asking (since 2026-10-09). Features still need your OK.',art:'deploy · npm patch · mirror',pk:'ship'},
+    {f:'orch',t:'ceo',p:['f:runs','orch','ceo'],title:'Report to you',text:'Commit, roles and models from RUNS.md, and anything that waits for you.',art:'RUNS.md · company/STATUS.md',pk:'report'},
+  ]
+};
+
+const $ = id => document.getElementById(id);
+const chart=$('chart'), packet=$('packet'), live=$('liveline');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let flow='feature', i=0, playing=true, timer=null;
+clearTimeout(window.__psTimer); // an older copy of this page (live update) may still have a timer running
+let showFiles=true;
+const route = s => { if (showFiles) return s.p; const r=s.p.filter(k=>!k.startsWith('f:')).filter((k,j,a)=>j===0||a[j-1]!==k); return r.length?r:[s.f]; };
+const AGN = {"producer": "producer", "cd": "creative-director", "writer": "writer", "fact": "fact-checker", "localizer": "localizer", "recorder": "recorder", "motion": "motion-builder", "audio": "audio", "qc": "qc", "publisher": "publisher"};
+const label = k => k.startsWith('a:') ? AGN[k.slice(2)] : N[k].name;
+const el = k => k.startsWith('f:') ? $('c-'+k.slice(2)) : k.startsWith('a:') ? $('a-'+k.slice(2)) : $('n-'+k);
+const FN = id => $('c-'+id.slice(2)).textContent;
+
+function pt(k){
+  if (!k.startsWith('f:')&&!k.startsWith('a:')) return {x:N[k].x, y:N[k].y};
+  const c=el(k).getBoundingClientRect(), r=chart.getBoundingClientRect();
+  return {x:(c.left+c.width/2-r.left)/r.width*100, y:(c.top+c.height/2-r.top)/r.height*100};
+}
+function renderSteps(){
+  $('steps').innerHTML = CUR().map((s,k)=>
+    `<li class="${s.gate?'gate':''}"><button data-k="${k}"><span class="n">${String(k+1).padStart(2,'0')}</span><span><span class="t">${s.title}</span><span class="r">${label(s.f)} → ${label(s.t)}</span></span></button></li>`).join('');
+}
+function io(s){
+  const roles=s.p.filter(k=>!k.startsWith('f:')&&k!=='ceo'&&k!=='orch');
+  const who=roles[0]; if(!who) return '';
+  const at=s.p.indexOf(who);
+  const reads=s.p.slice(0,at).filter(k=>k.startsWith('f:')).map(FN);
+  const writes=s.p.slice(at+1).filter(k=>k.startsWith('f:')).map(FN);
+  const tag=a=>a.map(x=>`<span>${x}</span>`).join('');
+  return `<div class="ctx">${label(who)} runs in its own session. Its whole context:</div>`+
+    (reads.length?`<div><b>reads</b>${tag(reads)}</div>`:'')+
+    (writes.length?`<div><b>writes</b>${tag(writes)}</div>`:'');
+}
+function show(k){
+  const S = CUR(); i = (k+S.length)%S.length; const s = S[i];
+  document.querySelectorAll('.node.active,.chip.on,.ag.active').forEach(e=>e.classList.remove('active','on'));
+  route(s).forEach(id=>{ el(id).classList.add(id.startsWith('f:')?'on':'active'); });
+  document.querySelectorAll('#steps li').forEach((li,j)=>li.classList.toggle('on',j===i));
+  $('tk-step').textContent = `Step ${i+1} of ${S.length}`;
+  $('tk-title').textContent = s.title;
+  $('tk-who').textContent = s.f===s.t ? label(s.f) : `${label(s.f)} → ${label(s.t)}`;
+  $('tk-text').textContent = s.text;
+  $('tk-io').innerHTML = showFiles?io(s):''; $('tk-io').hidden = !$('tk-io').innerHTML;
+  $('tk-art').textContent = s.art;
+  $('tk-gate').hidden = !s.gate;
+  $('bar').style.width = ((i+1)/S.length*100)+'%';
+  packet.textContent = s.pk;
+  packet.getAnimations().forEach(x=>x.cancel());
+  const P = route(s).map(pt);
+  if (P.length===1){
+    live.style.display='none';
+    packet.style.left=P[0].x+'%'; packet.style.top=(P[0].y-8)+'%';
+    packet.animate([{opacity:0,transform:'translate(-50%,-50%) scale(.6)'},{opacity:1,transform:'translate(-50%,-50%) scale(1.1)'},{opacity:1,transform:'translate(-50%,-50%) scale(1)'}],{duration:reduce?1:700,fill:'forwards'});
+    return;
+  }
+  live.setAttribute('points', P.map(q=>q.x+','+q.y).join(' '));
+  live.style.display='';
+  const end=P[P.length-1];
+  if (reduce){ packet.style.left=end.x+'%'; packet.style.top=end.y+'%'; packet.style.opacity=1; return; }
+  const frames = P.map((q,j)=>({left:q.x+'%',top:q.y+'%',opacity:1,offset:j/(P.length-1)}));
+  frames[0].opacity=0;
+  packet.animate(frames,{duration:900*(P.length-1),easing:'ease-in-out',fill:'forwards'});
+}
+function tick(){ clearTimeout(timer); clearTimeout(window.__psTimer); if(playing) window.__psTimer=timer=setTimeout(()=>{show(i+1);tick();}, 1800+900*route(CUR()[i]).length); }
+function setPlaying(p){ playing=p; $('play').textContent=p?'Pause':'Play'; chart.classList.add('running'); tick(); }
+let agencyOpen=true;
+const CUR = () => FLOWS[flow==='media' && !agencyOpen ? 'mediaShort' : flow];
+function setAgency(open){
+  agencyOpen=open; $('agency').hidden=!open; $('agency-open').hidden=open; $('agency-wire').style.display=open?'':'none';
+  try{localStorage.setItem('agencyCollapsed',open?'0':'1')}catch(e){}
+  if(flow==='media'){ renderSteps(); show(0); tick(); }
+}
+$('agency-x').onclick=()=>{setAgency(false);$('agency-open').focus();};
+$('agency-open').onclick=()=>{setAgency(true);$('agency-x').focus();};
+$('n-media').onclick=()=>setFlow('media');
+try{if(localStorage.getItem('agencyCollapsed')==='1'){agencyOpen=false;$('agency').hidden=true;$('agency-open').hidden=false;$('agency-wire').style.display='none';}}catch(e){}
+function setFlow(f){
+  flow=f; document.querySelectorAll('#flows button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.flow===f));
+  renderSteps(); show(0); tick();
+}
+document.querySelectorAll('#flows button').forEach(b=>b.onclick=()=>setFlow(b.dataset.flow));
+$('play').onclick=()=>setPlaying(!playing);
+$('next').onclick=()=>{show(i+1);tick();};
+$('prev').onclick=()=>{show(i-1);tick();};
+$('steps').onclick=e=>{const b=e.target.closest('button'); if(b){show(+b.dataset.k); tick();}};
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'){show(i+1);tick();}
+  else if(e.key==='ArrowLeft'){show(i-1);tick();}
+  else if(e.key===' ' && e.target===document.body){e.preventDefault();setPlaying(!playing);}
+});
+function setTicker(open){
+  $('ticker').hidden=!open; $('tk-open').hidden=open;
+  try{localStorage.setItem('tickerClosed',open?'0':'1')}catch(e){}
+}
+$('tk-close').onclick=()=>{setTicker(false);$('tk-open').focus();};
+$('tk-open').onclick=()=>{setTicker(true);$('tk-close').focus();};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ticker').hidden)setTicker(false);});
+try{if(localStorage.getItem('tickerClosed')==='1')setTicker(false)}catch(e){}
+const main=document.querySelector('.main');
+function fsOn(){ return !!document.fullscreenElement || main.classList.contains('fs'); }
+function fsUi(){ const on=fsOn(); $('fs-lbl').textContent=on?'Exit full screen':'Full screen'; $('fs-btn').setAttribute('aria-pressed',on);
+  $('fs-ico').setAttribute('d', on?'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5':'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'); }
+$('fs-btn').onclick=async()=>{
+  if (fsOn()){ if(document.fullscreenElement){try{await document.exitFullscreen()}catch(e){}} main.classList.remove('fs'); fsUi(); return; }
+  try{ if(main.requestFullscreen){ await main.requestFullscreen(); } else throw 0; }
+  catch(e){ main.classList.add('fs'); }
+  fsUi();
+};
+document.addEventListener('fullscreenchange',fsUi);
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&main.classList.contains('fs')){main.classList.remove('fs');fsUi();} });
+function setFiles(on){
+  showFiles=on; $('shelf').hidden=!on;
+  $('files-btn').setAttribute('aria-pressed',on); $('files-btn').textContent='Files: '+(on?'shown':'hidden');
+  try{localStorage.setItem('filesHidden',on?'0':'1')}catch(e){}
+  show(i); tick();
+}
+$('files-btn').onclick=()=>setFiles(!showFiles);
+$('shelf-x').onclick=()=>{setFiles(false);$('files-btn').focus();};
+try{if(localStorage.getItem('filesHidden')==='1'){showFiles=false;$('shelf').hidden=true;$('files-btn').setAttribute('aria-pressed','false');$('files-btn').textContent='Files: hidden';}}catch(e){}
+let zoom=1;
+function setZoom(z){
+  zoom=Math.min(1.6,Math.max(0.5,Math.round(z*10)/10));
+  chart.style.setProperty('--zoom',zoom); $('z-val').textContent=Math.round(zoom*100)+'%';
+  try{localStorage.setItem('chartZoom',zoom)}catch(e){}
+  show(i);
+}
+$('z-in').onclick=()=>setZoom(zoom+0.1);
+$('z-out').onclick=()=>setZoom(zoom-0.1);
+$('z-val').onclick=()=>setZoom(1);
+$('z-val').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setZoom(1);}};
+$('chart').parentElement.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZoom(zoom+(e.deltaY<0?0.1:-0.1));}},{passive:false});
+try{const z=parseFloat(localStorage.getItem('chartZoom'));if(z){zoom=z;chart.style.setProperty('--zoom',z);$('z-val').textContent=Math.round(z*100)+'%';}}catch(e){}
+if (reduce) playing=false, $('play').textContent='Play';
+setFlow('feature');
+</script>
+<script>
+// Live work: where each open feature stands, lit on the map (data: COMPANY.items[].live; PLAN.md D8).
+(() => {
+  const NAMES = {request: 'Request', spec: 'Spec', plan: 'Plan', build: 'Build', review: 'Review', qa: 'QA',
+    release: 'Release', report: 'Report'};
+  const STEPS = Object.keys(NAMES);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  const pins = $('pins'), brief = $('brief'), sel = $('feat');
+  let mode = 'demo', pick = 'all', openPin = null;
+  try { pick = localStorage.getItem('liveFeature') || 'all'; } catch (e) {}
+  const demoShow = show;
+  show = k => { if (mode !== 'live') demoShow(k); };  // zoom, files and keys call show(); live mode keeps its own lights
+  const open = () => (COMPANY.items || []).filter(it => !it.finished && it.live);
+  const shown = () => pick === 'all' ? open().filter(it => it.active_now) : open().filter(it => it.slug === pick);
+  const nodeOf = id => (N[id] ? id : 'orch');
+  const title = it => it.name || it.slug;
+
+  function fillPicker() {
+    const all = open(), now = all.filter(it => it.active_now), rest = all.filter(it => !it.active_now);
+    if (pick !== 'all' && !all.some(it => it.slug === pick)) pick = 'all';
+    const opt = it => '<option value="' + esc(it.slug) + '"' + (it.slug === pick ? ' selected' : '') + '>'
+      + esc(title(it)) + ' · ' + esc(NAMES[it.live.step] || it.live.step) + '</option>';
+    const runs = now.reduce((n, it) => n + (it.running || []).length, 0);
+    sel.innerHTML = '<option value="all"' + (pick === 'all' ? ' selected' : '') + '>All running now ('
+      + runs + (runs === 1 ? ' run' : ' runs') + ')</option>'
+      + (now.length ? '<optgroup label="Running now">' + now.map(opt).join('') + '</optgroup>' : '')
+      + (rest.length ? '<optgroup label="Other open work">' + rest.map(opt).join('') + '</optgroup>' : '');
+  }
+  function hideBrief() {
+    if (openPin) { openPin.setAttribute('aria-expanded', 'false'); delete openPin.dataset.tapped; }
+    openPin = null; brief.hidden = true;
+  }
+  const row = (k, v) => v ? '<div><b>' + esc(k) + '</b><span>' + esc(v) + '</span></div>' : '';
+  function briefOf(it) {
+    const B = it.live.brief || {};
+    return '<h4>' + esc(title(it)) + '</h4>' + row('now', B.what) + row('seat', B.seat) + row('since', B.since)
+      + row('next', B.next) + row('last', B.last);
+  }
+  function showBrief(b, html) {
+    if (openPin && openPin !== b) hideBrief();
+    brief.innerHTML = html;
+    const c = chart.getBoundingClientRect(), p = b.getBoundingClientRect();
+    const x = (p.left + p.width / 2 - c.left) / c.width * 100;
+    const up = (p.top - c.top) / c.height > 0.6;
+    brief.style.left = Math.min(86, Math.max(14, x)) + '%';
+    brief.style.top = ((up ? p.top - c.top - 8 : p.bottom - c.top + 8) / c.height * 100) + '%';
+    brief.classList.toggle('up', up);
+    brief.hidden = false;
+    openPin = b; b.setAttribute('aria-expanded', 'true');
+  }
+  function renderPins() {
+    hideBrief();
+    document.querySelectorAll('.node.active,.chip.on,.ag.active').forEach(e => e.classList.remove('active', 'on'));
+    pins.innerHTML = '';
+    const groups = {};  // one or two pins per node; a third feature at the same node folds into "+N more"
+    shown().forEach(it => {
+      it.live.roles.forEach(r => $('n-' + nodeOf(r)).classList.add('active'));
+      const at = nodeOf(it.live.roles[0]);
+      (groups[at] = groups[at] || []).push(it);
+    });
+    Object.entries(groups).forEach(([at, list]) => {
+      const solo = list.length > 2 ? list.slice(0, 1) : list;
+      solo.forEach((it, k) => pin(at, k, 'pin' + (it.live.gate ? ' gate' : '') + ((it.running || []).length ? '' : ' idle'),
+        title(it) + ' · ' + it.live.label + (it.live.gate ? ' · waits for you' : ''), briefOf(it)));
+      const more = list.slice(solo.length);
+      if (more.length) pin(at, 1, 'pin idle', '+' + more.length + ' more at ' + N[at].name,
+        '<h4>Also at ' + esc(N[at].name) + '</h4>' + more.map(it => '<p><strong>' + esc(title(it)) + '</strong> · ' + esc(it.live.label + ' · ' + it.live.brief.what) + '</p>').join(''));
+    });
+  }
+  function pin(at, k, cls, text, html) {
+    const n = N[at], up = n.y > 80, b = document.createElement('button');
+    b.className = cls + (up ? ' up' : '');
+    b.style.left = n.x + '%';
+    b.style.top = (up ? n.y - 6 - k * 3.6 : n.y + 6 + k * 3.6) + '%';
+    b.setAttribute('aria-describedby', 'brief');
+    b.setAttribute('aria-expanded', 'false');
+    b.innerHTML = '<span>' + esc(text) + '</span>';
+    b.onmouseenter = b.onfocus = () => showBrief(b, html);
+    b.onmouseleave = b.onblur = () => { if (openPin === b && !b.dataset.tapped) hideBrief(); };
+    b.onclick = e => {
+      e.stopPropagation();
+      if (openPin === b && b.dataset.tapped) hideBrief(); else { showBrief(b, html); b.dataset.tapped = '1'; }
+    };
+    pins.appendChild(b);
+  }
+  function renderPanel() {
+    const list = shown();
+    $('livepanel').innerHTML = list.length ? list.map(it => {
+      const L = it.live, at = STEPS.indexOf(L.step);
+      const rail = STEPS.map((s, j) => '<li class="' + (j < at ? 'past' : j === at ? 'on' + (L.gate ? ' gate' : '') : '') + '"'
+        + (j === at ? ' aria-current="step"' : '') + '>' + NAMES[s] + '</li>').join('');
+      const tasks = (it.tasks || []).map(t => '<li><span class="id">' + esc(t.id) + '</span><span class="ph">'
+        + (t.phase ? 'phase ' + esc(t.phase) : '') + '</span><span class="tt">' + esc(t.title)
+        + (t.note ? '<small>' + esc(t.note) + '</small>' : '') + '</span><span class="st ' + esc(t.state) + '">'
+        + esc(t.state) + '</span></li>').join('');
+      return '<article class="feat"><div class="feat-top"><h3>' + esc(title(it)) + '</h3><span>' + esc(L.label) + ' · '
+        + esc(it.percent) + '%</span></div><ol class="rail" aria-label="Steps">' + rail + '</ol><p class="note">'
+        + esc(L.brief.what) + (L.brief.next ? ' · Next: ' + esc(L.brief.next) : '') + '</p>'
+        + (tasks ? '<ul class="ftasks">' + tasks + '</ul>' : '<p class="note">No tasks yet.</p>') + '</article>';
+    }).join('') : '<p class="note">Nothing is running now. Pick a work folder above to see where it stands.</p>';
+  }
+  function asOf() {
+    $('live-asof').innerHTML = local ? 'Live · data ' + esc(COMPANY.generated || '–')
+      : 'Snapshot ' + esc(COMPANY.generated || '–') + (COMPANY.live_url ? ' · <a href="' + esc(COMPANY.live_url)
+        + '" target="_blank" rel="noopener">live on your machine</a>' : '');
+  }
+  function renderLive() { fillPicker(); renderPins(); renderPanel(); asOf(); }
+  function setMode(m) {
+    mode = m;
+    document.body.classList.toggle('live-mode', m === 'live');
+    document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+    try { localStorage.setItem('mapMode', m); } catch (e) {}
+    if (m === 'live') {
+      setPlaying(false);
+      packet.getAnimations().forEach(a => a.cancel());
+      live.style.display = 'none';
+      renderLive();
+    } else {
+      pins.innerHTML = '';
+      hideBrief();
+      setPlaying(!reduce);
+      setFlow(flow);
+    }
+  }
+  document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  sel.onchange = () => {
+    pick = sel.value;
+    try { localStorage.setItem('liveFeature', pick); } catch (e) {}
+    renderPins(); renderPanel();
+  };
+  document.addEventListener('click', e => { if (openPin && !brief.contains(e.target)) hideBrief(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') hideBrief();
+    if (mode === 'live' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === ' ')) e.stopImmediatePropagation();
+  }, true);
+  window.addEventListener('resize', hideBrief);
+  if (local) {  // served by `company serve`: re-read the data every 10 s
+    let last = '';
+    setInterval(async () => {
+      try {
+        const r = await fetch('dashboard.json', {cache: 'no-store'});
+        if (!r.ok) return;
+        const t = await r.text();
+        if (t === last) return;
+        last = t;
+        COMPANY = JSON.parse(t);
+        dashRender(COMPANY);
+        renderSeats();
+        if (mode === 'live') renderLive(); else fillPicker();
+      } catch (e) {}
+    }, 10000);
+  }
+  const liveBtn = document.querySelector('#modes [data-mode="live"]');
+  if (!open().length) { liveBtn.disabled = true; liveBtn.title = 'No open work in this data'; }
+  let saved = null;
+  try { saved = localStorage.getItem('mapMode'); } catch (e) {}
+  const wantLive = saved === 'live' || (!saved && open().some(it => it.active_now));
+  setMode(open().length && wantLive ? 'live' : 'demo');
+})();
+</script>

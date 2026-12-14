@@ -1,0 +1,8 @@
+# Contract: this company's `media` seat is filled by an agency (see <kit>/agency/SPEC.md §Contract).
+# Written by `agency contract`; ended by `agency contract <client> --end`. The company workflow does not change.
+role: media
+agency: <agency home>
+agency_name: <name>
+client: <slug>
+media_repo: <path to the client's media repo>
+since: <yyyy-mm-dd>

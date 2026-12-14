@@ -1,0 +1,2121 @@
+#!/usr/bin/env python3
+"""company — run a product as a small company of AI agents (design: <kit>/company/DESIGN.md;
+`company where` prints <kit>).
+
+  company start  [--product NAME] [--providers TOOL,TOOL] [--lead-family FAMILY] [--answers FILE] [--yes]
+                 (no company yet and none of these: opens the console's "Start a company" wizard; --terminal asks here)
+  company hire   ROLE [--answers FILE]
+  company onboarding ROLE [--json]                          a role's questions with this repo's pre-fills, each marked (from your files / suggestion / empty)
+  company fire   ROLE [--force]
+  company refresh
+  company status
+  company where                                              print the kit folder (<kit>)
+  company seat   ROLE [--tier low|mid|high] [--family F | --backup] [--avoid F] [--cmd] [--prompt-file F] [--workdir D]
+  company run    ROLE (--task TEXT | --task-file F) [--tier T] [--family F | --backup] [--avoid F] [--no-fallback]
+                 [--workdir D] [--dry-run] [--resume]
+  company progress [--all] [--json] [--no-html] [--open]   where every work folder stands; writes company/progress.html
+  company runs   [list | reconcile] [--dry-run]               open RUNS.md rows: running, stopped (process gone) or
+                 unknown; reconcile appends `stopped (no exit recorded; started …)` for the stopped ones
+  company serve  [--port 8795]                              serve the console, dashboard and progress pages on 127.0.0.1 (started by itself on any run)
+  company open   [--no-browser]                             start the page server if needed and open the console (prints its URL)
+  company down   NAME [--provider|--model] [--reason TEXT]   mark a model family (or a tool with --provider, or one
+  company up     NAME [--provider|--model]                   model or model-id prefix with --model) down on this
+                                                             machine (quota, outage): seats skip it
+  company usage  [status | nightly|check [--dry-run] | report [--kind weekly|monthly] [--from D --to D] | install]
+                 token use per family/model/role, weekly quotas, automatic switch to backups, the structure report
+  company usage  sync [--all | --since D]  |  --by-role [--since D] [--no-sync]
+                 the token ledger (company/.dispatch/tokens.jsonl): past runs, orchestrator sessions; per-role report
+  company bg     [--log PATH] [--cwd DIR] -- COMMAND…    start a long command detached: own log, exit code saved
+                                                             next to it (<log>.exit); prints its pid and log
+  company wait   LOG [--max S] [--tail N] [--grep RE]     wait silently (up to --max s, default 540; 0 = no limit),
+                                                             then print only the exit code, failure lines, last lines
+  company keys   [list | set ID | rm ID | test ID | signin TOOL subscription|api_key]   API keys (OS keychain; set
+                 reads the key from stdin) and which tools run on them instead of their own sign-in
+  company update                                       pull the kit (`git pull --ff-only`) and restart consoles
+  company seats research [--out F] [--json]   ask one model of each family on this machine to suggest the seats (nothing is applied)
+  company fonts  [status | arabic FOLDER | arabic --off]   the console's Arabic font (Thmanyah Sans) from your own
+                                                       copy's woff2 folder on this machine (never copied)
+  company dashboard [--out F] [--no-sync]   write company/dashboard.html (tokens per role, live work) to publish
+  company state  [show | rebuild | doctor] [--json]   the recorded state (`state: v2`): what this machine holds;
+                 rebuild the local DB from the event log; prove the DB equals a replay of the events
+  company state init [--data DIR]           create this product's data repo (default ~/company-data/<product>)
+  company idea add "<text>"                 (state: v2) a new idea at the end of the backlog
+  company item status <id> <status> [--note T] | show <id> [--json]   move an item / its record and events
+  company task start|done|block|answer|accept [Txx] [text] [--work <folder>]   a task's state (inside
+                 `company run` the task and folder come from the run); done needs the status file and a `Txx:` commit
+  company ask <role|ceo> "<question>" [--item <id>] [--kind spec|blocked|other]   open a decision for them
+  company answer <d-id> "<text>"            answer a decision
+  company handoff <role> "<what>" [--file F] [--item <id>] | take|done <h-id>   hand work to a role (writes
+                 company/handoffs/<file> from the template and records it)
+  company sync                              (state: v2) commit this machine's events and docs to the data repo,
+                 merge the other machines' (company.yml data_repo), push; never forced; `company serve` does it every 60 s
+
+A run that fails on a quota or outage error is re-run on the same model through another provider if one reaches it
+then on the role's backup seat (same tier, another family); --no-fallback
+turns that off, --backup starts on the backup seat. --avoid skips a family (the reviewer of a feature built on gemini).
+--provider runs the same seat through a chosen tool (e.g. a run forced onto one tool).
+--resume (builder, --task-file): continue that task's last builder session once, same seat and workdir, while its
+provider's prompt cache is warm (providers/<p>.yml `resume.window_min`); otherwise it starts a fresh run.
+
+Mechanics only: deterministic and non-interactive when given flags/answer files; asks in the terminal otherwise.
+The interview and drafting PRODUCT.md from code are done by an AI session using the `company` skill.
+Answers file (YAML): {product: ..., lead_family: ..., providers: [...], roles: {pm: {1: "...", 2: "..."}, ...}}
+or, for hire, just {1: "...", 2: "..."}.
+"""
+import argparse, contextlib, datetime, io, json, os, re, shutil, subprocess, sys, tempfile, uuid
+
+if os.name == "nt":
+    # Windows (work/2026-11-22-company-windows D2): files, pipes and the console in UTF-8, as on macOS and Linux.
+    os.environ.setdefault("PYTHONUTF8", "1")  # the children (serve, run, bg wrappers) too
+    if not sys.flags.utf8_mode and __name__ == "__main__":
+        sys.exit(subprocess.call([sys.executable, "-X", "utf8", os.path.realpath(__file__)] + sys.argv[1:]))
+
+try:
+    import yaml
+except ImportError:
+    sys.exit("company: needs PyYAML — run: python3 -m pip install --user pyyaml")
+
+# company/lib: the progress page (not linked into ~/.local/bin; found next to this script, symlinks resolved)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import env as _env
+
+# The kit is the folder this script lives in (symlinks resolved, so ~/.local/bin/company works); SIRB_KIT/COMPANY_KIT overrides.
+KIT = os.path.realpath(os.path.expanduser(_env.get("KIT") or
+                                          os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..")))
+
+
+def kit_path(*parts):
+    """A path inside the kit as written into generated text: absolute, the home folder shown as ~."""
+    p = os.path.join(KIT, *parts) if parts else KIT
+    home = os.path.expanduser("~")
+    for h in (home, os.path.realpath(home)):
+        if p == h or p.startswith(h.rstrip(os.sep) + os.sep):
+            return "~" + p[len(h.rstrip(os.sep)):]
+    return p
+ROLES_DIR = os.path.join(KIT, "company", "roles")
+TPL_DIR = os.path.join(KIT, "company", "templates")
+PROV_DIR = os.path.join(KIT, "providers")
+GEN_MARK = "generated by `company refresh`"
+TODAY = datetime.date.today().isoformat()
+
+
+# ---------- helpers ----------
+def die(msg, code=1):
+    print(f"company: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def load_yaml(path):
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
+
+
+def repo_root():
+    try:
+        top = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], stderr=subprocess.DEVNULL, text=True).strip()
+        return os.path.normpath(top) if os.name == "nt" else top  # git prints C:/x on Windows
+    except Exception:
+        return os.getcwd()
+
+
+def cdir(root):
+    return os.path.join(root, "company")
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def write(path, text, skipped=None, overwrite=True):
+    if not overwrite and os.path.exists(path):
+        if skipped is not None:
+            skipped.append(path)
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    return True
+
+
+def index():
+    return load_yaml(os.path.join(ROLES_DIR, "index.yml"))
+
+
+def models():
+    """The kit's rules/models.yml (the hint) with this machine's seats.yml laid over it (lib/catalog.py); with no
+    seats.yml it is the kit file as it is."""
+    import catalog
+    kit = load_yaml(os.path.join(KIT, "rules", "models.yml"))
+    sp = catalog.seats_file()
+    return catalog.overlay_models(kit, load_yaml(sp) or {}) if os.path.exists(sp) else kit
+
+
+def providers_all():
+    """The kit's providers/*.yml plus the tools the owner added on this machine ($COMPANY_STATE_DIR/providers, which
+    win by name)."""
+    import catalog
+    out = {}
+    for fn in sorted(os.listdir(PROV_DIR)):
+        if fn.endswith(".yml") and fn != "keys.yml":
+            p = load_yaml(os.path.join(PROV_DIR, fn))
+            out[p["name"]] = p
+    out.update(catalog.machine_providers())
+    return out
+
+
+def key_catalogue():
+    """providers/keys.yml `keys`: the API keys the console can store and test, by id."""
+    return (load_yaml(os.path.join(PROV_DIR, "keys.yml")) or {}).get("keys") or {}
+
+
+def load_company(root):
+    path = os.path.join(cdir(root), "company.yml")
+    if not os.path.exists(path):
+        die("no company/company.yml here — run `company start` first")
+    return load_yaml(path)
+
+
+def save_company(root, cfg):
+    path = os.path.join(cdir(root), "company.yml")
+    head = (f"# Company configuration for this product (see {kit_path('company', 'DESIGN.md')} §6). Roles ask for tiers, never\n"
+            f"# tools or model ids: `company seat <role>` resolves them from {kit_path('rules', 'models.yml')} and {kit_path('providers')}/.\n")
+    with open(path, "w") as f:
+        f.write(head + yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True, width=120))
+
+
+def questions(role):
+    body = read(os.path.join(ROLES_DIR, f"{role}.md"))
+    m = re.search(r"^## Onboarding questions\s*\n(.*?)(?=^## |\Z)", body, re.S | re.M)
+    if not m:
+        return []
+    return [q.strip() for q in re.findall(r"^\d+\.\s+(.*)$", m.group(1), re.M)]
+
+
+def role_known(role):
+    return os.path.exists(os.path.join(ROLES_DIR, f"{role}.md")) and role in index().get("roles", {})
+
+
+# ---------- seats ----------
+# Families marked down on this machine (quota spent, provider outage): `company down <family>` / `company up <family>`.
+# Machine-wide, not per product: an outage hits every product at once.
+STATE_ROOT = _env.state_dir()  # machine state, this kit only
+DOWN_FILE = os.path.expanduser(_env.get("DOWN_FILE") or os.path.join(STATE_ROOT, "down.yml"))
+
+
+def down_state():
+    if not os.path.exists(DOWN_FILE):
+        return {}
+    return load_yaml(DOWN_FILE) or {}
+
+
+def down_families():
+    return down_state().get("down") or {}
+
+
+def down_providers():
+    return down_state().get("down_providers") or {}
+
+
+def down_models():
+    return down_state().get("down_models") or {}
+
+
+def model_ids():
+    """Every model id a models.yml seat can run: the seat models and their variants."""
+    out = []
+    for fam in models()["families"].values():
+        for seat in fam.values():
+            if isinstance(seat, dict) and "id" in seat:
+                out.append(seat["id"])
+                out += [v["id"] for v in (seat.get("variants") or {}).values()]
+    import catalog
+    for t in (catalog.load().get("tools") or {}).values():
+        out += [m["id"] for m in (t.get("models") or []) if t.get("listed") and m.get("id") not in out]
+    return out
+
+
+def model_down(model_id, down=None):
+    """The `down_models` name that covers `model_id`, or None. A name is a model id or an id prefix ending at a `-`
+    (`company down gemini-4-argon --model` covers gemini-4-argon-high and gemini-4-argon-medium)."""
+    down = down_models() if down is None else down
+    return next((n for n in down if model_id == n or model_id.startswith(n + "-")), None)
+
+
+def routes(cfg, fam, seat_key, order=None):
+    """Providers that can run `fam`'s `seat_key` seat (planning/mid/low), in the product's provider order, skipping down
+    providers. A provider's own `families` run natively; `headless_families` (e.g. agy's Claude route, its own quota) only
+    through `company run`, and only for seats that have an `<provider>_cli` id in models.yml. A family the provider
+    listed on this machine (catalog.json, `company`'s Find models) runs on it too when the seat names its
+    `<provider>_cli` id (never one of its `headless_families`). `order` (a role's
+    `providers:` in index.yml/company.yml) puts some providers first, e.g. builders try opencode first."""
+    M, provs = models(), providers_all()
+    seat = (M["families"].get(fam) or {}).get(seat_key) or {}
+    out = []
+    enabled = cfg.get("providers", [])
+    for p in [x for x in (order or []) if x in enabled] + [x for x in enabled if x not in (order or [])]:
+        pr = provs.get(p)
+        if not pr or not pr.get("enabled", True) or p in down_providers():
+            continue
+        if fam in pr.get("families", []) or (fam in pr.get("headless_families", []) and f"{p}_cli" in seat.get("ids", {})):
+            out.append(p)
+        elif (fam not in pr.get("headless_families", []) and f"{p}_cli" in seat.get("ids", {})
+              and fam in _listed_families(p)):
+            out.append(p)  # a family this tool listed on this machine (catalog), for a seat that names its id
+    return out
+
+
+def _listed_families(tool):
+    import catalog
+    return catalog.listed_families(tool)
+
+
+def resolve(cfg, role, tier=None, idx=None, family=None, backup=False, avoid=()):
+    """Deterministic seat resolution (DESIGN §6). Returns dict(family, model_id, tier, provider, ids).
+    `idx` is a role catalogue (default: the company's); the agency passes its own.
+    `family` asks for one family (e.g. a builder task that wants gemini or claude); `avoid` skips families (e.g. the
+    reviewer of a task a gemini builder made); `backup=True` returns the role's backup seat: same tier, another family
+    (DESIGN §6 "Backup seats"). `backup` may also be a level (int): see "variant" below. Down families and providers are skipped as if unreachable. A role's `seat_family` (company.yml) is used like `family` when that family is reachable, not avoided and allowed (never the lead's family for a not-lead role); otherwise the rules above apply.
+    One family: when no reachable family other than the lead's is left (a machine with one AI tool), a not-lead role
+    runs on the lead's family instead of failing, on models.yml `one_family_variant` of that family when it has one
+    (another model of the seat), and the seat carries `one_family` (the lead's family) so every caller can warn that a
+    second family is recommended. With two or more reachable families nothing changes."""
+    idx = idx if idx is not None else index()["roles"]
+    spec = dict(idx.get(role, {}))
+    spec.update((cfg.get("roles") or {}).get(role) or {})
+    t = tier or spec.get("tier", "mid")
+    if isinstance(t, list):
+        t = t[-1]  # e.g. builder [low, mid] → mid unless the task says low
+    if t not in ("low", "mid", "high"):
+        die(f"bad tier {t!r} for {role}")
+    seat_key = "planning" if t == "high" else t
+    M = models()
+    enabled = [p for p in cfg.get("providers", []) if p in providers_all() and providers_all()[p].get("enabled", True)]
+    down, mdown = down_families(), down_models()
+    reach = {}
+    for fam in M["families"]:
+        r = routes(cfg, fam, seat_key, spec.get("providers"))
+        seat_id = (M["families"][fam].get(seat_key) or {}).get("id") or ""
+        if r and fam not in down and not model_down(seat_id, mdown):  # a down seat model: the family is out at this seat
+            reach[fam] = r[0]
+    # family order for "whatever is reachable": the product's provider order, then models.yml order
+    reach = dict(sorted(reach.items(), key=lambda kv: enabled.index(kv[1]) if kv[1] in enabled else 99))
+    lead_family = cfg.get("lead_family")
+    not_lead = spec.get("family") == "not-lead"
+    avoid = set(avoid or ())
+    # one family: the lead's is the only reachable one, so a not-lead role shares it (with a warning) instead of failing
+    one_family = not_lead and lead_family in reach and not any(f != lead_family for f in reach)
+    pin = spec.get("seat_family")  # company.yml: the family this role runs on when it can (the console sets it)
+    if not family and pin and pin in reach and pin not in avoid and not (not_lead and pin == lead_family):
+        family = pin
+    if family:
+        if family not in M["families"]:
+            die(f"unknown model family {family!r} (models.yml has {', '.join(M['families'])})")
+        if family not in reach:
+            fam_seat = (M["families"][family].get(seat_key) or {}).get("id") or ""
+            md = model_down(fam_seat, mdown)
+            die(f"family {family!r} is not reachable at tier {t}" + (f" (marked down; `company up {family}`)" if family in down
+                else f" (its model {fam_seat} is marked down; `company up {md} --model`)" if md
+                else f" by enabled providers {enabled}"), 3)
+        if not_lead and family == lead_family and not one_family:
+            die(f"{role} must not run on the lead's family {lead_family!r}", 3)
+        primary = family
+    elif t == "high":
+        if not_lead:
+            fams = [f for f in reach if f != lead_family and f not in avoid]
+            if not fams and one_family and lead_family not in avoid:
+                fams = [lead_family]
+            if not fams:
+                die(f"{role} needs a model family other than lead_family={lead_family}"
+                    + (f" and {', '.join(sorted(avoid))}" if avoid else "") + ", but no enabled provider reaches one. "
+                    f"Enable another provider in company/company.yml (CEO decision).", 3)
+            primary = fams[0]
+        else:
+            # the lead's family; when it is down, high seats move along the implementation order like any other seat
+            primary = lead_family if lead_family in reach and lead_family not in avoid else next(
+                (f for f in M.get("implementation_order", []) if f in reach and f not in avoid), None)
+            if not primary:
+                die(f"lead_family {lead_family!r} is not reachable by enabled providers {enabled}", 3)
+    else:
+        order = (spec.get("prefer") or M.get("implementation_order", [])) + list(reach)
+        primary = next((f for f in order if f in reach and f not in avoid), None)
+        if not primary:
+            die("no enabled provider reaches any model family" + (f" other than {', '.join(sorted(avoid))}" if avoid else ""), 3)
+    fam = primary
+    # a role's `variant:` (company.yml, e.g. pm `variant: pro`) takes that named model of its seat (models.yml
+    # `variants`), only when the primary family has it. Backup levels then shift by one: 1 = the family's own seat
+    # model, 2 = the backup family. Without a variant: 1 = the backup family, 2 = none.
+    var = spec.get("variant")
+    shared = one_family and primary == lead_family
+    if shared and not var:
+        # another model of the lead's seat when models.yml names one (not the lead's own variant)
+        alt = (M.get("one_family_variant") or {}).get(primary)
+        lead_var = ((cfg.get("roles") or {}).get("lead") or {}).get("variant")
+        if alt and alt != lead_var:
+            var = alt
+    vseat = ((M["families"][primary].get(seat_key) or {}).get("variants") or {}).get(var) if var else None
+    if vseat and model_down(vseat["id"], mdown):
+        vseat = None  # the variant's model is marked down: the seat's own model, backups as without a variant
+    level = int(backup)
+    if vseat and level:
+        level, vseat = level - 1, None
+    if level == 1:
+        order = (spec.get("backup") or []) + M.get("implementation_order", []) + list(reach)
+        fam = next((f for f in order if f in reach and f != primary and f not in avoid
+                    and not (not_lead and f == lead_family)), None)
+        if not fam:
+            die(f"{role} has no backup seat: no enabled, working family other than {primary!r}"
+                + (f" and the lead's {lead_family!r}" if not_lead else "") + ". Enable another provider (CEO decision).", 3)
+    elif level > 1:
+        die(f"{role} has no backup seat number {int(backup)}", 3)
+    seat = M["families"][fam][seat_key]
+    if vseat:
+        seat = dict(seat, id=vseat["id"], ids=vseat.get("ids", {}))
+    out = {"family": fam, "model_id": seat["id"], "tier": t, "provider": reach[fam], "ids": seat.get("ids", {}),
+           "seat_key": seat_key, "order": spec.get("providers"), "variant": var if vseat else None}
+    if shared and fam == lead_family:
+        out["one_family"] = lead_family
+    return out
+
+
+def one_family_note(role, s):
+    """The warning for a seat that shares the lead's family because no second family is reachable, or ""."""
+    if not s or not s.get("one_family"):
+        return ""
+    return (f"warning: only one AI family ({s['one_family']}) is reachable, so {role} runs on the lead's family "
+            f"({s['model_id']}). It works, but a second family is recommended for independent reviews: enable another "
+            f"AI tool (console: Providers) and run `company refresh`.")
+
+
+def alt_route(cfg, s):
+    """The same seat (family, model) through the next provider that reaches it, e.g. Claude through agy when Claude
+    Code's quota is spent. None when there is no other route."""
+    r = routes(cfg, s["family"], s.get("seat_key") or ("planning" if s["tier"] == "high" else s["tier"]), s.get("order"))
+    nxt = [p for p in r if p != s["provider"]]
+    if not nxt:
+        return None
+    return dict(s, provider=nxt[0])
+
+
+def seat_line(s):
+    return f"{s['family']} · {s['model_id']}"
+
+
+def try_backup(cfg, role, tier=None, avoid=(), level=1):
+    """The role's backup seat at `level` (1 = first backup), or None when it has none (quietly: callers report that
+    themselves)."""
+    import contextlib, io
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            return resolve(cfg, role, tier, backup=level, avoid=avoid)
+    except SystemExit:
+        return None
+
+
+def try_backups(cfg, role, tier=None, avoid=()):
+    """The role's backup seats in order: one, or two for a role on a seat variant (the family's own seat model, then
+    the backup family)."""
+    out = []
+    for level in (1, 2):
+        b = try_backup(cfg, role, tier, avoid, level)
+        if b and not any((x["provider"], x["model_id"]) == (b["provider"], b["model_id"]) for x in out):
+            out.append(b)
+    return out
+
+
+def headless_cmd(seat, prompt_file, workdir, session=""):
+    """`session`: the provider's `resume.new`/`resume.again` args for a builder run ({session} in `headless`)."""
+    p = seat.get("provider_spec") or providers_all()[seat["provider"]]  # provider_spec: a tool not saved yet (add-tool proof)
+    model = seat["ids"].get(f"{seat['provider']}_cli") or seat["model_id"]
+    import shlex
+    if os.name == "nt":
+        return headless_argv(p, model, prompt_file, workdir, session)
+    return p["headless"].format(model=model, prompt_file=shlex.quote(prompt_file), workdir=shlex.quote(workdir),
+                                session=session)
+
+
+class Argv(list):
+    """A headless run on Windows (no shell): the program and its arguments, the file sent on stdin (the prompt) or
+    None, and the folder it runs in. str() is the line `company run` prints."""
+    stdin = None
+    cwd = None
+
+    def __str__(self):
+        return subprocess.list2cmdline(self) + (f" < {self.stdin}" if self.stdin else "")
+
+
+def headless_argv(p, model, prompt_file, workdir, session=""):
+    """The provider's `windows:` block as an Argv: `argv` items with {model} / {workdir} / {prompt_file} filled,
+    `{session}` replaced by the words of `session`; `prompt: stdin` sends the prompt file on stdin, `prompt: file`
+    adds one line asking the tool to read it (a multi-line argument does not survive a .cmd shim)."""
+    import shlex
+    w = p.get("windows") or {}
+    if not w.get("argv"):
+        die(f"{p.get('name')}: no Windows command (`windows: argv`) in providers/{p.get('name')}.yml", 2)
+    out = Argv()
+    for part in w["argv"]:
+        if part == "{session}":
+            out += shlex.split(session)
+        else:
+            out.append(str(part).format(model=model, workdir=workdir, prompt_file=prompt_file))
+    out[0] = shutil.which(out[0]) or out[0]
+    out.cwd = workdir
+    if w.get("prompt", "stdin") == "stdin":
+        out.stdin = prompt_file
+    else:
+        out.append(f"Read the file {prompt_file} in full and follow it: it is your whole task.")
+    return out
+
+
+# ---------- board ----------
+def board_path(root):
+    return os.path.join(cdir(root), "STATUS.md")
+
+
+def board_add_role(root, role):
+    path = board_path(root)
+    if not os.path.exists(path):
+        return
+    s = read(path)
+    if re.search(rf"^\| {re.escape(role)} \|", s, re.M):
+        return
+    rows = list(re.finditer(r"^\| [a-z][a-z-]* \|.*$", s, re.M))
+    line = f"| {role} | | | |"
+    if rows:
+        end = rows[-1].end()
+        s = s[:end] + "\n" + line + s[end:]
+    else:
+        s += "\n" + line + "\n"
+    write(path, s)
+
+
+def board_waiting(root, role, lines):
+    path = board_path(root)
+    if not os.path.exists(path) or not lines:
+        return
+    s = read(path)
+    m = re.search(r"^## Waiting for CEO\s*\n((?:- .*\n)*)", s, re.M)  # append after the existing lines, keep order
+    if not m:
+        return
+    add = "".join(f"- {l} <!-- role:{role} -->\n" for l in lines)
+    s = s[:m.end()] + add + s[m.end():]
+    write(path, s)
+
+
+def board_remove_role(root, role):
+    path = board_path(root)
+    if not os.path.exists(path):
+        return []
+    s = read(path)
+    removed = re.findall(rf"^.*<!-- role:{re.escape(role)} -->.*$", s, re.M)
+    s = re.sub(rf"^.*<!-- role:{re.escape(role)} -->.*\n?", "", s, flags=re.M)
+    s = re.sub(rf"^\| {re.escape(role)} \|.*\n?", "", s, flags=re.M)
+    write(path, s)
+    return removed
+
+
+# ---------- contracts ----------
+def contract(root, cfg, role):
+    """A role filled by an outside party (e.g. the media agency): company/contracts/<role>.yml, or None."""
+    path = ((cfg.get("roles") or {}).get(role) or {}).get("contract")
+    if not path:
+        return None
+    full = os.path.join(root, path)
+    if not os.path.exists(full):
+        die(f"{role}: contract file {path} is missing (company.yml roles.{role}.contract)")
+    return load_yaml(full)
+
+
+def contract_body(root, cfg, role, seat):
+    c = contract(root, cfg, role)
+    tpl_path = os.path.join(KIT, "agency", "templates", "wrappers", "body-contract.md.tmpl")
+    return read(tpl_path).format(role=role, product=cfg.get("product", "this product"), family=seat["family"],
+                                 model_id=seat["model_id"], tier=seat["tier"],
+                                 agency=os.path.expanduser(c["agency"]), agency_name=c.get("agency_name", "the agency"),
+                                 client=c["client"], media_repo=os.path.expanduser(c["media_repo"]), kit=kit_path())
+
+
+# ---------- wrappers ----------
+def manifest_path(root):
+    return os.path.join(cdir(root), ".generated.json")
+
+
+def load_manifest(root):
+    p = manifest_path(root)
+    return json.load(open(p)) if os.path.exists(p) else []
+
+
+def generate_wrappers(root, cfg, only_role=None, problems=None):
+    """Write native or dispatcher wrappers for every hired role × enabled provider. Returns list of paths.
+    A role whose seat cannot be resolved dies (SystemExit), unless `problems` is a list: then the role is skipped and
+    (role, message) is appended to it (`company start` with one tool: the console's Seats screen fixes it)."""
+    provs = providers_all()
+    idx = index()["roles"]
+    product = cfg.get("product", "this product")
+    tpl = lambda n: read(os.path.join(PROV_DIR, "templates", n))
+    written = []
+    for role in (cfg.get("roles") or {}):
+        if only_role and role != only_role:
+            continue
+        if problems is None:
+            seat = resolve(cfg, role)
+        else:
+            err = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(err):
+                    seat = resolve(cfg, role)
+            except SystemExit:
+                problems.append((role, err.getvalue().strip().replace("company: ", "", 1)))
+                continue
+        desc = idx.get(role, {}).get("description", role).replace("\n", " ")
+        for pname in cfg.get("providers", []):
+            p = provs.get(pname)
+            if not p or not p.get("enabled", True) or "agents" not in p:
+                continue
+            native = seat["family"] in p.get("families", [])
+            d = desc
+            if native and contract(root, cfg, role):
+                body = contract_body(root, cfg, role, seat).replace("{", "{{").replace("}", "}}")
+                model = seat["ids"].get(pname) or seat["model_id"]
+            elif native:
+                body = tpl("body-native.md.tmpl")
+                model = seat["ids"].get(pname) or seat["model_id"]
+            else:
+                body = tpl("body-dispatcher.md.tmpl")
+                # the dispatcher itself runs on this tool's own cheapest model: it only hands work over
+                own_fam = p["families"][0]
+                model = models()["families"][own_fam]["low"]["ids"].get(pname) or models()["families"][own_fam]["low"]["id"]
+                d = f"{desc} (Dispatcher: runs the role on {seat['family']} via `company run {role}`.)"
+            body = body.format(role=role, product=product, family=seat["family"], model_id=seat["model_id"], tier=seat["tier"],
+                               kit=kit_path())
+            text = tpl(p["agents"]["native"]).format(role=role, description=d.replace('"', "'"), model=model, body=body)
+            path = os.path.join(root, p["agents"]["path"].format(role=role))
+            write(path, text)
+            written.append(os.path.relpath(path, root))
+    return written
+
+
+AGENTS_BEGIN = "<!-- company:begin — generated by `company refresh` from the company kit (company/templates/AGENTS-company.md); do not edit -->"
+AGENTS_END = "<!-- company:end -->"
+AGENTS_V2 = ("\n\n**State is recorded (`state: v2`).** `company/work` and `company/handoffs` are links to the product's data "
+             "repo; `company/STATUS.md` and every `RUNS.md` are generated (never edit them). Report with commands, not "
+             "by editing files: `company task start|done|block|answer|accept <Txx>`, `company handoff <role> \"<what>\"`, "
+             "`company ask <role|ceo> \"<question>\"`, `company answer <d-id> \"<text>\"`, `company idea add \"<text>\"` "
+             "(outside a `company run`, add `--as <role>`). Status files stay as proof. Details: "
+             "`{{kit}}/company/COMPANY.md` § Recorded state.")
+
+
+def agents_block(cfg):
+    roles = list(cfg.get("roles") or {})
+    seats = []
+    for r in roles:
+        tiers = ((cfg.get("roles") or {}).get(r) or {}).get("tier")
+        def bk(t=None):
+            bs = try_backups(cfg, r, t)
+            return f" (backup {', then '.join(seat_line(b) for b in bs)})" if bs else " (no backup)"
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):  # an unresolved seat is shown as such, not printed
+                if isinstance(tiers, list):
+                    seats.append(f"`{r}` " + " / ".join(f"{t} {seat_line(resolve(cfg, r, t))}{bk(t)}"
+                                                       for t in tiers) + ", the task's tier picks")
+                else:
+                    s = resolve(cfg, r)
+                    seats.append(f"`{r}` {seat_line(s)}{bk()}"
+                                 + (" (the lead's family: only one is reachable; a second family is recommended)"
+                                    if s.get("one_family") else ""))
+        except SystemExit:
+            seats.append(f"`{r}` (unresolved)")
+    body = read(os.path.join(TPL_DIR, "AGENTS-company.md"))
+    body = (body.replace("{{product}}", cfg.get("product", "This product"))
+                .replace("{{team}}", ", ".join(f"`{r}`" for r in roles) or "(none hired)")
+                .replace("{{seats}}", "; ".join(seats) or "(none)")
+                .replace("{{state}}", AGENTS_V2 if str(cfg.get("state") or "") == "v2" else "")
+                .replace("{{kit}}", kit_path()))
+    return f"{AGENTS_BEGIN}\n{body.rstrip()}\n{AGENTS_END}\n"
+
+
+def update_agents_md(root, cfg):
+    """Keep the company section of the product's root AGENTS.md identical in every product (between the markers)."""
+    p = os.path.join(root, "AGENTS.md")
+    block = agents_block(cfg)
+    if not os.path.exists(p):
+        write(p, f"# AGENTS.md: {cfg.get('product', 'Product')}\n\n{block}")
+        return "created"
+    s = read(p)
+    if AGENTS_BEGIN.split(" —")[0] in s and AGENTS_END in s:
+        a = s.index(AGENTS_BEGIN.split(" —")[0])
+        b = s.index(AGENTS_END) + len(AGENTS_END)
+        new = s[:a] + block.rstrip("\n") + s[b:]
+    else:
+        m = re.search(r"^## ", s, re.M)
+        at = m.start() if m else len(s)
+        new = s[:at].rstrip("\n") + "\n\n" + block + ("\n" + s[at:] if m else "")
+    if new != s:
+        write(p, new)
+        return "updated"
+    return "unchanged"
+
+
+def cmd_refresh(root, quiet=False, problems=None):
+    """Regenerate the wrappers and the AGENTS.md section. With `problems` (a list), roles with no seat are skipped and
+    reported in it instead of dying, and no wrapper is removed (a skipped role keeps the ones it had)."""
+    cfg = load_company(root)
+    old = set(load_manifest(root))
+    new = set(generate_wrappers(root, cfg, problems=problems))
+    if problems:
+        new |= {p for p in old if os.path.exists(os.path.join(root, p))}
+    for stale in sorted(old - new):
+        p = os.path.join(root, stale)
+        if os.path.exists(p) and GEN_MARK in read(p):
+            os.remove(p)
+            d = os.path.dirname(p)
+            if d.endswith(os.sep + os.path.basename(d)) and not os.listdir(d):
+                os.rmdir(d)
+    json.dump(sorted(new), open(manifest_path(root), "w"), indent=1)
+    agents = update_agents_md(root, cfg)
+    ensure_gitignore(root, cfg)
+    links = state_prepare(root, cfg)
+    data_access_hook(root, cfg)
+    if not quiet:
+        print(f"refreshed {len(new)} wrappers" + (f", removed {len(old - new)} stale" if old - new else "") +
+              f"; AGENTS.md company section {agents}")
+        for r in (cfg.get("roles") or {}):
+            s = resolve(cfg, r)
+            b = try_backup(cfg, r)
+            print(f"  {r:13} {s['family']:7} {s['model_id']:28} via {s['provider']:9}"
+                  + (f" backup {seat_line(b)}" if b else " no backup")
+                  + (" (the lead's family: a second family is recommended)" if s.get("one_family") else ""))
+        if down_families() or down_providers() or down_models():
+            print("  down: " + ", ".join(list(down_families()) + [f"{p} (provider)" for p in down_providers()]
+                                         + [f"{m} (model)" for m in down_models()])
+                  + f" ({DOWN_FILE}; `company up <name> [--provider|--model]` when it is back)")
+        for line in links:
+            print(f"  state: {line}")
+    register_for_usage(root)
+    return new
+
+
+# ---------- onboarding ----------
+def ask_answers(role, given):
+    qs = questions(role)
+    answers = {}
+    for i, q in enumerate(qs, 1):
+        a = None
+        if given is not None:
+            a = given.get(i, given.get(str(i)))
+        elif sys.stdin.isatty():
+            a = input(f"[{role}] {i}. {q}\n  > ").strip() or None
+        answers[i] = a
+    return qs, answers
+
+
+def write_overlay(root, cfg, role, qs, answers, overwrite=False, skipped=None):
+    if not qs:
+        return []
+    product = cfg.get("product", "Product")
+    done = [f"{i}. {q}\n   → {answers[i]}" for i, q in enumerate(qs, 1) if answers.get(i)]
+    open_ = [f"{i}. {q}" for i, q in enumerate(qs, 1) if not answers.get(i)]
+    text = (f"# {product}: rules for the {role} role\n\n"
+            f"Product-specific instructions for this role: the CEO's onboarding answers plus anything learned since. Read after\n"
+            f"`{kit_path('company', 'roles', role + '.md')}`; wins where they differ, but never loosens the limits in COMPANY.md.\n\n"
+            f"## Onboarding answers ({TODAY})\n" + ("\n".join(done) if done else "(none yet)") + "\n\n"
+            f"## Unanswered\n" + ("\n".join(open_) if open_ else "(none)") + "\n\n"
+            f"## Rules\n-\n\n## Where things are\n-\n")
+    write(os.path.join(cdir(root), "roles", f"{role}.md"), text, skipped=skipped, overwrite=overwrite)
+    return [f"{role} onboarding Q{i} unanswered: {q} → company/roles/{role}.md" for i, q in enumerate(qs, 1) if not answers.get(i)]
+
+
+def hire(root, cfg, role, given=None, overwrite=False, skipped=None):
+    if not role_known(role):
+        die(f"no role body {kit_path('company', 'roles', role + '.md')} (or not in index.yml) — the kit has: "
+            + ", ".join(sorted(index()["roles"])), 2)
+    cfg.setdefault("roles", {})
+    if role not in cfg["roles"]:
+        spec = {k: v for k, v in index()["roles"][role].items() if k in ("tier", "family")}
+        cfg["roles"][role] = spec
+    qs, answers = ask_answers(role, given)
+    waiting = write_overlay(root, cfg, role, qs, answers, overwrite=overwrite, skipped=skipped)
+    return waiting
+
+
+# ---------- commands ----------
+def has_company(root):
+    return os.path.exists(os.path.join(cdir(root), "company.yml"))
+
+
+def cmd_start(a):
+    root = repo_root()
+    # No company yet and nothing given: start it in the console's "Start a company" wizard (one role per step,
+    # every pre-filled answer marked). `--terminal` keeps the questions in the terminal; `--yes` takes the defaults.
+    if (not has_company(root) and not a.answers and not a.yes and not getattr(a, "terminal", False)
+            and not (a.product or a.providers or a.lead_family)):
+        print("company: no company here yet; start it in the console (one role at a time; nothing is written until "
+              "you press Create). In the terminal instead: `company start --terminal`.")
+        cmd_open(argparse.Namespace(no_browser=getattr(a, "no_browser", False)))
+        return
+    ans = load_yaml(a.answers) if a.answers else {}
+    def pick(flag, key, prompt, default):
+        v = flag or ans.get(key)
+        if not v and sys.stdin.isatty() and not a.yes:
+            v = input(f"{prompt} [{default}]: ").strip()
+        return v or default
+    product = pick(a.product, "product", "Product name", os.path.basename(root))
+    enabled = {n: p for n, p in providers_all().items() if p.get("enabled", True)}
+    import detect
+    here = sorted(n for n, p in enabled.items() if detect.installed(p)["installed"]) or sorted(enabled)
+    provs = pick(a.providers, "providers", "Enabled providers, in preference order", ",".join(here))
+    provs = provs if isinstance(provs, list) else [p.strip() for p in provs.split(",") if p.strip()]
+    fams = sorted(f for f, v in (models().get("families") or {}).items() if (v or {}).get("planning"))
+    import seatsearch
+    r = seatsearch.fresh()
+    lead_default = (r or {}).get("proposal", {}).get("lead_family") if r else None
+    if lead_default not in fams:
+        lead_default = next((f for f in fams if routes({"providers": provs}, f, "planning")), fams[0] if fams else "")
+    lead_family = pick(a.lead_family, "lead_family", f"Lead model family ({'/'.join(fams)})", lead_default)
+    files = bool(getattr(a, "files", False)) or str(ans.get("state") or "").lower() in ("files", "v1")
+    out = do_start(root, product, provs, lead_family, ans, given_all=bool(a.answers or a.yes),
+                   no_data_access=getattr(a, "no_data_access", False), files=files,
+                   data=getattr(a, "data", None) or ans.get("data"))
+    print(f"company started for {product}: core team hired, {len(out['files'])} wrappers")
+    if out["skipped"]:
+        print("kept existing (not overwritten):")
+        for s in out["skipped"]:
+            print("  " + os.path.relpath(s, root))
+    if out["problems"]:
+        print("not seated yet (no wrappers until fixed):")
+        for _, msg in out["problems"]:
+            print(f"  {msg}")
+        print("fix it in the console: run `company open` and follow Get started (Providers, then Seats)")
+    for note in out["notes"]:
+        print(note)
+    cmd_status(root)
+    register_for_usage(root)
+
+
+def start_data(root, product, files=False, data=None):
+    """How a new company in `root` keeps its state: ("v2", <data repo path>, None) by default (recorded state, a local
+    data repo with no remote), ("files", None, <why>) when asked (`--files`) or when company/work is already tracked
+    in git here (it needs `company state switch`). Dies when the data folder cannot be used."""
+    import datarepo, state
+    if files:
+        return "files", None, None
+    if datarepo.tracked(root):
+        return "files", None, ("company/work is already tracked in git here: the company starts on files; move it "
+                               "to recorded state with `company state import` then `company state switch --yes`")
+    try:
+        path = os.path.abspath(os.path.expanduser(data)) if data else state.data_dir(product)
+    except state.StateError:
+        return "files", None, ("the product name has no Latin letters or digits for a data repo name: the company "
+                               "starts on files (recorded state needs a name like `shop`)")
+    why = datarepo.check_new(product, path, root)
+    if why:
+        die(f"the data repo cannot go there: {why} (choose the folder with --data <path>, or --files to keep the "
+            "state in files)")
+    return "v2", path, None
+
+
+def do_start(root, product, provs, lead_family, ans, given_all=True, no_data_access=False, product_md=None,
+             files=False, data=None):
+    """Start the company in `root` (the work of `company start`; the console's Create calls it too). `ans`: the
+    answers file's dict ({"roles": {role: {1: "...", ...}}}); `given_all`: take answers only from `ans` (never ask in
+    the terminal; unanswered questions go to the board). `product_md`: the PRODUCT.md text to write when the repo has
+    none (else the template). A new company starts on recorded state (`state: v2`): a local data repo at `data`
+    (default ~/company-data/<slug>; `git init`, no remote), the links, data access, and the waiting lines as the CEO's
+    decisions; `files=True` keeps it on files (v1). An existing company.yml keeps its mode. Returns {"files",
+    "skipped", "problems", "notes", "state", "data"}. Dies on an unknown provider or a data folder it cannot use."""
+    skipped = []
+    known = providers_all()
+    bad = [p for p in provs if p not in known]
+    if bad:
+        die(f"unknown providers {bad}; the kit has {sorted(known)}")
+    cpath = os.path.join(cdir(root), "company.yml")
+    fresh = not os.path.exists(cpath)
+    cfg = load_yaml(cpath) if not fresh else {"product": product, "started": TODAY, "lead_family": lead_family,
+                                               "roles": {}, "providers": provs, "specialists": [],
+                                               "schedules": {}, "limits": {}}
+    if not fresh:
+        skipped.append(cpath)
+    notes = []
+    mode, data_path = ("v2" if state_on(cfg) else "files"), None
+    if fresh:
+        mode, data_path, why = start_data(root, product, files, data)
+        if why:
+            notes.append(why)
+        if mode == "v2":
+            import state
+            if data or data_path != state.data_dir(product):
+                state.set_data_dir(product, data_path)
+            cfg["state"] = "v2"
+    v2 = mode == "v2" and fresh   # a new v2 company: board and waiting lines in the event log (an existing one: as before)
+    if no_data_access:
+        cfg["data_access"] = False
+    # board (v2: a view of the event log, linked after the refresh below)
+    if not v2:
+        board = read(os.path.join(TPL_DIR, "STATUS.md")).replace("<Product>", product)
+        board = re.sub(r"^## Waiting for CEO\n<one line each.*?>\n", "## Waiting for CEO\n", board, flags=re.S | re.M)
+        board = re.sub(r"^\| (pm|lead|builder|reviewer|qa|devops) \| \| \| \|\n", "", board, flags=re.M)
+        write(board_path(root), board, skipped=skipped, overwrite=False)
+    # PRODUCT.md (root) — drafted by the AI session or the console's wizard; the template is the fallback
+    text = product_md.rstrip("\n") + "\n" if product_md and product_md.strip() else \
+        read(os.path.join(TPL_DIR, "PRODUCT.md")).replace("<name>", product)
+    prod_new = write(os.path.join(root, "PRODUCT.md"), text, skipped=skipped, overwrite=False)
+    waiting = []
+    if prod_new:
+        waiting.append("Approve PRODUCT.md (draft; the pm fills it from the code and README) → PRODUCT.md")
+    for role in index()["core"]:
+        # given_all (--answers or --yes, the console): never ask in the terminal; unanswered questions go to the board
+        given = ((ans.get("roles") or {}).get(role) or {}) if given_all else None
+        before = role in (cfg.get("roles") or {})
+        w = hire(root, cfg, role, given, overwrite=False, skipped=skipped)
+        if not before:
+            waiting += [(role, x) for x in w]
+            if not v2:
+                board_add_role(root, role)
+    save_company(root, cfg)
+    if not v2:
+        for item in waiting:
+            role, line = item if isinstance(item, tuple) else ("pm", item)
+            board_waiting(root, role, [line])
+    problems = []
+    files = cmd_refresh(root, quiet=True, problems=problems)
+    if v2:
+        start_v2_board(root, cfg, waiting, problems)
+    for r in (cfg.get("roles") or {}):
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                note = one_family_note(r, resolve(cfg, r))
+        except SystemExit:
+            continue
+        if note:
+            notes.append(note)
+    if v2:
+        notes.append(f"state: recorded (v2); data repo {data_path} (local, no remote; add `data_repo:` to "
+                     "company/company.yml for a second machine)")
+    return {"files": files, "skipped": skipped, "problems": problems, "notes": notes,
+            "state": "v2" if state_on(cfg) else "files", "data": data_path}
+
+
+def start_v2_board(root, cfg, waiting, problems):
+    """A new v2 company, after its first refresh (data repo, links, data access): the board linked to the event
+    log's view, and each onboarding line a decision for the CEO from its role (what `board_waiting` writes on files)."""
+    import datarepo, state, state_cmds
+    p = state.for_root(root, cfg)
+    try:
+        for item in waiting:
+            role, line = item if isinstance(item, tuple) else ("pm", item)
+            state_cmds.ask(p, "ceo", line, role, check_role=False)
+        datarepo.link_board(root, p, out=lambda x: problems.append(("board", x)))
+    except Exception as e:
+        problems.append(("state", f"recorded state not ready: {e} (`company refresh`, then `company state show`)"))
+    finally:
+        p.close()
+
+
+def do_hire(root, role, answers=None):
+    """Hire `role` in the product at `root` with onboarding `answers` ({1: "...", ...}; None asks in the terminal or
+    leaves questions waiting). Writes the overlay, company.yml, the board and the wrappers. Returns
+    (seat, waiting lines). Dies (SystemExit) when the role is already hired or unknown."""
+    cfg = load_company(root)
+    if role in (cfg.get("roles") or {}):
+        die(f"{role} is already hired")
+    waiting = hire(root, cfg, role, answers, overwrite=True)
+    save_company(root, cfg)
+    board_add_role(root, role)
+    board_waiting(root, role, waiting)
+    cmd_refresh(root, quiet=True)
+    return resolve(cfg, role), waiting
+
+
+def cmd_onboarding(a):
+    """`company onboarding ROLE [--json]`: the role's onboarding questions with the kit's pre-fills from this repo,
+    each marked: from your files (naming them), suggestion (a guess), or empty (works before a company exists)."""
+    import detect
+    if not role_known(a.role):
+        die(f"no role {a.role!r} in the kit — it has: " + ", ".join(sorted(index()["roles"])), 2)
+    root = repo_root()
+    sources = {}
+    scan = detect.repo_scan(root, sources)
+    qs = questions(a.role)
+    rows = [dict(n=i, question=q, **m) for i, (q, m) in enumerate(zip(qs, detect.prefill_marked(qs, scan, sources)), 1)]
+    if a.json:
+        print(json.dumps(rows, indent=1, ensure_ascii=False))
+        return
+    if not rows:
+        print(f"{a.role}: no onboarding questions")
+    for r in rows:
+        mark = (f"(from your files: {', '.join(r['files']) or 'this repo'})" if r["source"] == "files"
+                else "(suggestion: a guess, confirm or change it)" if r["source"] == "suggestion"
+                else "(empty; set by the lead when the project is scaffolded)" if r["note"] == "scaffold" else "(empty)")
+        print(f"{r['n']}. {r['question']}\n   → {r['value']} {mark}" if r["value"] else
+              f"{r['n']}. {r['question']}\n   → {mark}")
+
+
+def cmd_hire(a):
+    root = repo_root()
+    given = load_yaml(a.answers) if a.answers else None
+    s, waiting = do_hire(root, a.role, given)
+    print(f"hired {a.role}: {s['family']} · {s['model_id']} via {s['provider']}; {len(waiting)} question(s) waiting for the CEO")
+
+
+def open_work(root, role):
+    """Unfinished work and hand-off files (company/work/**.md, company/handoffs/**.md) that name `role` as `To:`,
+    `Owner:`, `Assigned:` or `Role:`, as paths relative to company/, sorted."""
+    out = []
+    pat = re.compile(rf"(\b(to|owner|assigned|role)\s*:\s*{re.escape(role)}\b)", re.I)
+    for base in ("work", "handoffs"):
+        d = os.path.join(cdir(root), base)
+        for dp, _, fns in os.walk(d):
+            for fn in fns:
+                if fn.endswith(".md"):
+                    p = os.path.join(dp, fn)
+                    t = read(p)
+                    if pat.search(t) and not re.search(r"^Status:\s*done", t, re.M | re.I):
+                        out.append(os.path.relpath(p, cdir(root)).replace(os.sep, "/"))
+    return sorted(out)
+
+
+def do_fire(root, role, force=False):
+    """Fire `role`: archive its overlay to company/archive/<role>-<date>/, drop it from company.yml and the board,
+    delete its wrappers, write FIRE.md. Core roles need force=True. Returns {"archive": path relative to root,
+    "open_work": [...], "moved": [...], "wrappers_deleted": [...]}. Dies (SystemExit) when not hired or core."""
+    cfg = load_company(root)
+    if role not in (cfg.get("roles") or {}):
+        die(f"{role} is not hired")
+    if role in index()["core"] and not force:
+        die(f"{role} is a core role; the flow depends on it. Use --force if you mean it.", 2)
+    arch = os.path.join(cdir(root), "archive", f"{role}-{TODAY}")
+    moved = []
+    ov = os.path.join(cdir(root), "roles", f"{role}.md")
+    if os.path.exists(ov):
+        os.makedirs(os.path.join(arch, "roles"), exist_ok=True)
+        shutil.move(ov, os.path.join(arch, "roles", f"{role}.md"))
+        moved.append(f"roles/{role}.md")
+    work = open_work(root, role)
+    del cfg["roles"][role]
+    save_company(root, cfg)
+    removed_lines = board_remove_role(root, role)
+    before = set(load_manifest(root))
+    after = cmd_refresh(root, quiet=True)
+    os.makedirs(arch, exist_ok=True)
+    deleted = sorted(before - after)
+    fire_md = (f"# Fired: {role} ({TODAY})\n\n## Archived\n" + ("\n".join(f"- {m}" for m in moved) or "- (no overlay)") +
+               "\n\n## Wrappers deleted\n" + ("\n".join(f"- {w}" for w in deleted) or "- (none)") +
+               "\n\n## Board lines removed\n" + ("\n".join(f"- {l.strip()}" for l in removed_lines) or "- (none)") +
+               "\n\n## Open work to reassign\n" + ("\n".join(f"- {w} → reassign to: " for w in work) or "- none") + "\n")
+    write(os.path.join(arch, "FIRE.md"), fire_md)
+    return {"archive": os.path.relpath(arch, root).replace(os.sep, "/"), "open_work": work, "moved": moved, "wrappers_deleted": deleted}
+
+
+def cmd_fire(a):
+    r = do_fire(repo_root(), a.role, a.force)
+    print(f"fired {a.role}: archived to {r['archive']}; open work: {len(r['open_work']) or 'none'}")
+
+
+def cmd_where(a):
+    print(KIT)
+
+
+def cmd_status(root=None):
+    root = root or repo_root()
+    p = board_path(root)
+    if not os.path.exists(p):
+        die("no company/STATUS.md")
+    s = read(p)
+    m = re.search(r"^## Waiting for (?:CEO|you)\s*\n(.*?)(?=^## |\Z)", s, re.S | re.M)  # files / the v2 view
+    waiting = [l for l in (m.group(1).splitlines() if m else []) if l.strip().startswith("- ")]
+    cfg = load_company(root)
+    print(f"\n{cfg.get('product')} — waiting for the CEO: {len(waiting)}")
+    for l in waiting:
+        print("  " + re.sub(r"\s*<!--.*?-->", "", l.strip()))
+    print("team: " + ", ".join(cfg.get("roles") or {}))
+    model = None
+    try:
+        import progress
+        model = progress.collect(root, cfg.get("product"))
+        stopped = len(model.get("stopped") or [])
+        print(f"runs: {len(model['running'])} running"
+              + (f", {stopped} stopped with no exit recorded (`company runs reconcile` closes them)" if stopped else ""))
+    except Exception as e:
+        print(f"[company] runs skipped: {e}", file=sys.stderr)
+    progress_hook(root, model=model)
+
+
+def on_provider(cfg, s, provider):
+    """The same seat through a chosen tool (`--provider`), e.g. a second lead through agy while the first runs in
+    Claude Code: same model, the other tool's quota."""
+    if not provider or provider == s["provider"]:
+        return s
+    r = routes(cfg, s["family"], s.get("seat_key") or ("planning" if s["tier"] == "high" else s["tier"]), s.get("order"))
+    if provider not in r:
+        die(f"{provider} cannot run {s['family']} · {s['model_id']} (routes: {', '.join(r) or 'none'})", 3)
+    return dict(s, provider=provider)
+
+
+def cmd_seat(a):
+    root = repo_root()
+    cfg = load_company(root)
+    s = on_provider(cfg, resolve(cfg, a.role, a.tier, family=a.family, backup=a.backup, avoid=a.avoid or ()), a.provider)
+    line = f"{s['provider']} · {s['family']} · {s['model_id']} · tier {s['tier']}"
+    if not a.backup:
+        for i, b in enumerate(try_backups(cfg, a.role, a.tier, a.avoid or ()) if not a.family else []):
+            line += f"\n{'then' if i else 'backup'}: {b['provider']} · {b['family']} · {b['model_id']} · tier {b['tier']}"
+    alt = alt_route(cfg, s)
+    if alt:
+        line += f"\nsame model, other route: {alt['provider']}"
+    if a.show_cmd:
+        line += "\n" + str(headless_cmd(s, a.prompt_file or "<prompt-file>", a.workdir or root))
+    print(line)
+    if one_family_note(a.role, s):
+        print(one_family_note(a.role, s), file=sys.stderr)
+
+
+def set_down(key, name, entry):
+    """Write one entry of down.yml: `key` is "down" (families), "down_providers" or "down_models"; `entry` a dict
+    ({since, reason, …}) or None to remove `name`."""
+    data = down_state()
+    down = data.get(key) or {}
+    if entry is None:
+        down.pop(name, None)
+    else:
+        down[name] = entry
+    data[key] = down
+    os.makedirs(os.path.dirname(DOWN_FILE), exist_ok=True)
+    tmp = "%s.%d.%d.tmp" % (DOWN_FILE, os.getpid(), __import__("threading").get_ident())
+    with open(tmp, "w") as f:  # written whole, then swapped in: a reader never sees a half-written file
+        f.write("# Marked down on this machine (`company down|up <family>`, `--provider` for a tool, `--model` for a model). Every product's seats skip them.\n"
+                + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    try:
+        for i in range(20):  # Windows: the swap fails while a reader has the file open; that lasts milliseconds
+            try:
+                os.replace(tmp, DOWN_FILE)
+                break
+            except PermissionError:
+                if i == 19:
+                    raise
+                __import__("time").sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def cmd_seats(a):
+    import seatsearch
+    root = repo_root()
+    cfg = load_company(root) if os.path.exists(os.path.join(cdir(root), "company.yml")) else {}
+    out = a.out or os.path.join(seatsearch.research_dir(), seatsearch.new_id() + ".json")
+    r = seatsearch.run(sys.modules[__name__], cfg, out)
+    if a.json:
+        print(json.dumps(r, indent=1))
+    else:
+        for fam, f in r["families"].items():
+            print(f"{fam}: {f['model']} ({f['tool']}) {f['state']}" + (f" - {f['detail']}" if f["detail"] else ""))
+        if r["writer"]:
+            print(f"written by {r['writer']['model']}")
+        if r["status"] == "done":
+            for role, e in r["proposal"]["roles"].items():
+                print(f"{role}: {e.get('family')} · {e.get('model')}, backup {e.get('backup_family')} · "
+                      f"{e.get('backup_model')}: {e.get('why')}")
+        else:
+            print("problems: " + ", ".join(p["key"] for p in r["problems"]))
+    sys.exit(0 if r["status"] == "done" else 1)
+
+
+def cmd_check(a):
+    import probe
+    kind = "model" if a.model else "provider" if a.provider else "family"
+    if a.model and a.provider:
+        die("give --provider or --model, not both")
+    root = repo_root()
+    cfg = load_company(root) if os.path.exists(os.path.join(cdir(root), "company.yml")) else {}
+    r = probe.check(sys.modules[__name__], cfg, a.family, kind)
+    if r["ok"]:
+        print(f"{a.family}: available again ({r['seconds']}s)")
+        return
+    print(f"{a.family}: still down: {r['detail']}")
+    sys.exit(1)
+
+
+def cmd_down(a, up=False):
+    if a.provider and a.model:
+        die("give --provider or --model, not both")
+    if a.model:
+        kind, key = "model", "down_models"
+        if a.family in models()["families"]:
+            die(f"{a.family!r} is a model family: `company {'up' if up else 'down'} {a.family}` (without --model)")
+        if not any(model_down(i, {a.family: {}}) for i in model_ids()) and not (up and a.family in down_models()):
+            die(f"unknown model {a.family!r}: give a model id or an id prefix from models.yml "
+                f"(known: {', '.join(model_ids())})")
+    else:
+        names = providers_all() if a.provider else models()["families"]
+        kind, key = ("provider", "down_providers") if a.provider else ("model family", "down")
+        if a.family not in names:
+            die(f"unknown {kind} {a.family!r} (known: {', '.join(names)})")
+    set_down(key, a.family, None if up else {"since": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "reason": a.reason or ""})
+    print(f"{kind} {a.family} marked {'up' if up else 'down'} ({DOWN_FILE})")
+    try:
+        root = repo_root()
+        if os.path.exists(os.path.join(cdir(root), "company.yml")):
+            cmd_refresh(root)
+            print("Other products pick this up on their next `company run`; run `company refresh` there for their wrappers.")
+    except SystemExit:
+        pass
+
+
+RUNS_HEADER = ("# Company runs\n\nWritten only by `company run`, one row per start and finish (a run killed from outside is\n"
+               "closed by a `stopped (no exit recorded)` row from `company runs reconcile`). Never edit: this is the proof of\n"
+               "which seat did the work.\n\n| when | role | seat | work | workdir | result | tokens |\n|---|---|---|---|---|---|---|\n")
+
+
+def state_on(cfg):
+    """True when the product records its state as events (`state: v2`; lib/state.py)."""
+    import state
+    return state.enabled(cfg)
+
+
+def state_prepare(root, cfg, workdir=None):
+    """v2 only: the data repo exists and this checkout (and `workdir`, if a checkout of the same repo) links
+    company/work and company/handoffs into it (lib/datarepo.py). Returns problem lines; never fails the command."""
+    if not state_on(cfg):
+        return []
+    try:
+        import datarepo
+        return datarepo.prepare(root, cfg, workdir)
+    except Exception as e:
+        return [f"data repo not prepared: {e}"]
+
+
+def data_access_hook(root, cfg):
+    """v2 only: the data repo in Claude Code's local settings (lib/data_access.py); prints one line when it changes
+    them. Never fails the command. Held back while `company state switch` runs its own refresh (it reports after)."""
+    if not state_on(cfg) or _env.get("DATA_ACCESS_HOLD") == "1":
+        return None
+    try:
+        import data_access
+        return data_access.ensure(root, cfg)
+    except Exception as e:
+        print(f"[company] data repo not added to .claude/settings.local.json: {e}", file=sys.stderr)
+        return None
+
+
+def data_access_after_update():
+    """After `company update`: the product this command runs in (if any) gets the data-access setting from the new
+    kit's code (a fresh process: the old code is still loaded here). Best effort, silent when nothing changes."""
+    root = repo_root()
+    if not os.path.exists(os.path.join(cdir(root), "company.yml")):
+        return
+    try:
+        import compat
+        subprocess.run(compat.python_cmd() + [os.path.realpath(__file__), "data-access", "ensure"], cwd=root,
+                       env=_env.mirror(dict(os.environ)), timeout=60)
+    except Exception:
+        pass
+
+
+def cmd_data_access(a):
+    """`company data-access [show|on|off|ensure]`: whether Claude Code may write this product's data repo without
+    asking (`.claude/settings.local.json` permissions.additionalDirectories; lib/data_access.py)."""
+    import data_access
+    root = repo_root()
+    cfg = load_company(root)
+    if a.action == "show":
+        sys.exit(data_access.show(root, cfg))
+    if a.action == "off":
+        if cfg.get("data_access") is not False:
+            cfg["data_access"] = False
+            save_company(root, cfg)
+        r = data_access.ensure(root, cfg)
+        if r == "skipped":  # the file was left as it is (its line says why): the kit's entry may still be in it
+            print("data access: off (company.yml data_access: false); `company data-access on` turns it on")
+        elif r != "removed":
+            print("data access: off (company.yml data_access: false); nothing of the kit's was in "
+                  ".claude/settings.local.json; `company data-access on` turns it on")
+        return
+    if a.action == "on" and "data_access" in cfg:
+        cfg.pop("data_access")
+        save_company(root, cfg)
+    if not state_on(cfg):
+        if a.action == "on":
+            print("data access: on; nothing to add (this product keeps its work in the project; `state: v2` is not set)")
+        return
+    r = data_access.ensure(root, cfg)
+    if a.action == "on" and r is None:
+        print("data access: on; .claude/settings.local.json already lists the data repo")
+
+
+def runs_paths(root, workdir, task_file, task):
+    """Where `company run` records a run. Returns (paths, slug): the task's work folder RUNS.md (committed with the work)
+    and the central log company/.dispatch/RUNS.md in the MAIN checkout (git-ignored; keeps runs started inside
+    worktrees, which get deleted)."""
+    slug = None
+    if task_file:
+        m = re.search(r"company/work/([^/]+)/", os.path.abspath(task_file).replace(os.sep, "/"))  # Windows: \\
+        slug = m.group(1) if m else None
+    if not slug:
+        m = re.search(r"company/work/(\d{4}-\d{2}-\d{2}-[A-Za-z0-9._-]+)", task)
+        slug = m.group(1).rstrip("._-") if m else None  # "… work folder company/work/<slug>." ends a sentence
+    out = []
+    if slug:
+        for base in (workdir, root):
+            d = os.path.join(base, "company", "work", slug)
+            if os.path.isdir(d):
+                out.append(os.path.join(d, "RUNS.md"))
+                break
+    out.append(os.path.join(main_checkout(root) or root, "company", ".dispatch", "RUNS.md"))
+    return out, slug or "–"
+
+
+def main_checkout(root):
+    """The repo's main working tree (the one that owns .git), even when `root` is a linked worktree."""
+    try:
+        common = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    if os.name == "nt":
+        common = os.path.normpath(common)  # git prints C:/x on Windows
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def ensure_gitignore(root, cfg=None):
+    p = os.path.join(root, ".gitignore")
+    s = read(p) if os.path.exists(p) else ""
+    add = ""
+    if cfg is not None and state_on(cfg) and not re.search(r"^/company/work$", s, re.M):
+        # no trailing slash: a symlink is not a directory to git (lib/datarepo.py)
+        add += ("# company: work folders and hand-offs live in the data repo (symlinks, `state: v2`)\n"
+                "/company/work\n/company/handoffs\n")
+    if "/company/.dispatch/" not in s:
+        add += "# company: dispatcher prompts and the central run log (written by `company run`)\n/company/.dispatch/\n"
+    if "/company/progress.html" not in s:
+        add += "# company: the generated progress page (`company progress`)\n/company/progress.html\n"
+    if "/company/dashboard.html" not in s:
+        add += "# company: the generated dashboard page (`company dashboard`)\n/company/dashboard.html\n"
+    if "/company/dashboard.json" not in s:
+        add += "# company: the dashboard's data, polled by the local page\n/company/dashboard.json\n"
+    if add:
+        write(p, s.rstrip("\n") + ("\n\n" if s.strip() else "") + add)
+
+
+def progress_hook(root, open_browser="auto", model=None):
+    """Best effort: keep company/progress.html current and the :8795 server up (never blocks or fails a command)."""
+    try:
+        import progress_serve
+        progress_serve.ensure(root, open_browser, company_bin=os.path.realpath(__file__), model=model)
+    except Exception as e:
+        print(f"[company] progress page skipped: {e}", file=sys.stderr)
+
+
+def progress_refresh(root):
+    """Best effort: regenerate company/progress.html only (a run just ended)."""
+    if _env.get("PROGRESS") == "0":
+        return
+    try:
+        import progress_serve
+        progress_serve.write_page(root)
+    except Exception as e:
+        print(f"[company] progress page skipped: {e}", file=sys.stderr)
+
+
+def log_run(paths, row):
+    for p in paths:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        new = not os.path.exists(p)
+        with open(p, "a") as f:
+            f.write((RUNS_HEADER if new else "") + row + "\n")
+
+
+def log_started(root, paths, row):
+    """Record this process's PID for the `started` row (runs.py; best effort), then write the row."""
+    try:
+        import runs
+        runs.record(main_checkout(root) or root, row)
+    except Exception as e:
+        print(f"[company run] run PID not recorded: {e}", file=sys.stderr)
+    log_run(paths, row)
+
+
+# ---------- tokens per run (lib/ledger.py; work folder 2026-10-14-role-token-usage) ----------
+def run_tokens(provider, handle, start):
+    """Best effort: this run's tokens from its own log (usage.run_tokens), None when unknown. Never fails a run."""
+    if not handle:
+        return None
+    try:
+        import usage
+        return usage.run_tokens(provider, handle, start)
+    except Exception as e:
+        print(f"[company run] tokens not read: {e}", file=sys.stderr)
+        return None
+
+
+def tokens_cell(entry):
+    """The RUNS.md `tokens` cell for a finished run's ledger entry."""
+    try:
+        import ledger
+        return ledger.cell(entry)
+    except Exception:
+        return "unknown"
+
+
+def ledger_add(root, entry):
+    """Best effort: append the run to company/.dispatch/tokens.jsonl in the main checkout."""
+    try:
+        import ledger
+        ledger.append(ledger.path(main_checkout(root) or root), entry)
+    except Exception as e:
+        print(f"[company run] token ledger not written: {e}", file=sys.stderr)
+
+
+# A failed run whose last output lines match these is an outage or a spent quota, not a failed task: `company run` then
+# re-runs the task once on the role's backup seat. Only the tail is checked, so a test log that mentions 429 mid-run
+# does not count. Keep the patterns specific to provider/CLI errors.
+OUTAGE_RE = re.compile(
+    r"rate.?limit|quota|usage limit|limit (?:reached|exceeded)|too many requests|\b429\b|overloaded|\b529\b|"
+    r"service unavailable|\b50[23]\b|bad gateway|resource.?exhausted|insufficient (?:credit|balance)|credit balance|"
+    r"ECONNREFUSED|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN|connection (?:refused|reset|error)|network error|"
+    r"fetch failed|could not connect|unable to connect|socket hang up|upstream (?:connect )?error", re.I)
+OUTAGE_TAIL = 40
+# A limit (not an overload): the model that hit it is marked down until someone checks it again (console
+# "Check again", `company check`), and the move is recorded for the console (company/lib/moves.py).
+LIMIT_RE = re.compile(r"(?i)\b(?:usage|rate|weekly|daily|session|monthly)[ _-]?limit\b|\bquota\b|"
+                      r"\blimit (?:reached|exceeded)\b|\bhit your [^\n]{0,40}limit\b")
+
+
+def key_env(provider):
+    """(child env or None, saved secrets) for a run on `provider`: its API key's env vars when the CEO switched that
+    tool to API-key sign-in in the console (lib/keystore.py), and every saved secret so run_streaming can redact it."""
+    import keystore
+    extra = keystore.env_for(provider, providers_all(), key_catalogue())
+    return (dict(os.environ, **extra) if extra else None), keystore.known_secrets()
+
+
+def run_streaming(cmd, env=None, known=(), on_line=None):
+    """Run `cmd` (with `env`, default this process's), streaming its output with API keys redacted (`known` secrets
+    and key-shaped strings), and return (exit code, its last OUTAGE_TAIL lines). `on_line()` is called after each
+    line (the v2 heartbeat's "last output")."""
+    import collections, keystore
+    tail = collections.deque(maxlen=OUTAGE_TAIL)
+    if isinstance(cmd, Argv):  # Windows: no shell; the prompt on stdin
+        stdin = open(cmd.stdin, "rb") if cmd.stdin else subprocess.DEVNULL
+        try:
+            p = subprocess.Popen(list(cmd), cwd=cmd.cwd, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, encoding="utf-8", errors="replace", bufsize=1, env=env)
+        finally:
+            if cmd.stdin:
+                stdin.close()
+    else:
+        p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             errors="replace", bufsize=1, env=env)
+    for line in p.stdout:
+        line = keystore.redact(line, known)
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        tail.append(line)
+        if on_line:
+            on_line()
+    p.stdout.close()
+    return p.wait(), "".join(tail)
+
+
+# ---------- builder session resume (lead.md "Resume once") ----------
+SESSIONS_KEEP_H = 24
+RESUME_PROMPT = ("The lead checked your proof for this task and found a gap; the fix belongs to this task. The task file "
+                 "{task_file} is amended: read it again, make only the change it now asks for, re-run every \"Done when\", "
+                 "write their real output in the task's status file, and commit once more with a message naming the task "
+                 "(`Txx: fix …`). The same rules apply: only the files the task lists; BLOCKED if anything does not match.\n")
+
+
+def sessions_path(root):
+    """company/.dispatch/sessions.json in the main checkout (git-ignored): the last builder session per task file."""
+    return os.path.join(main_checkout(root) or root, "company", ".dispatch", "sessions.json")
+
+
+def sessions_load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def sessions_save(path, data, now):
+    """Write `data`, dropping records that ended SESSIONS_KEEP_H hours or more before `now` (long past any window)."""
+    keep = {k: v for k, v in data.items()
+            if (now - datetime.datetime.fromisoformat(v["ended"])).total_seconds() < SESSIONS_KEEP_H * 3600}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(keep, f, indent=1, sort_keys=True)
+
+
+def sessions_put(path, key, rec, now):
+    """Make `rec` the task file's builder session record; rec None removes the old one (the newest run left no session
+    to resume, so an older one must not be resumed over its work)."""
+    sessions = sessions_load(path)
+    if rec is None and key not in sessions:
+        return
+    if rec is None:
+        del sessions[key]
+    else:
+        sessions[key] = rec
+    sessions_save(path, sessions, now)
+
+
+def resume_check(rec, seat, prov, workdir, now):
+    """Why the task's builder session may NOT be resumed now, or None when it may. rec: its sessions.json record (or
+    None); seat: the seat `company run` resolved; prov: that seat's provider config."""
+    r = (prov or {}).get("resume")
+    if not r:
+        return f"{seat['provider']} has no session resume (no `resume:` in providers/{seat['provider']}.yml)"
+    if not rec:
+        return "no recorded builder session for this task file"
+    if rec.get("resumed"):
+        return "this task's session was already resumed once"
+    if rec.get("exit") != 0:
+        return f"the session's run ended with exit {rec.get('exit')}"
+    if (rec["provider"], rec["model_id"]) != (seat["provider"], seat["model_id"]):
+        return f"the session ran on {rec['provider']} · {rec['model_id']}, not this seat"
+    if rec.get("workdir") != workdir:
+        return f"the session ran in another workdir ({rec.get('workdir')})"
+    mins = (now - datetime.datetime.fromisoformat(rec["ended"])).total_seconds() / 60
+    if mins > r["window_min"]:
+        return f"the session ended {mins:.0f} min ago, past {seat['provider']}'s {r['window_min']} min cache window"
+    return None
+
+
+def session_read_back(prov, workdir, tag):
+    """The session id to record for a builder run started with `resume.new` = `tag`: the tag itself, or, when the
+    provider names its sessions only after the run (`resume.read_back`), the `id` of the session whose `title` is the
+    tag in that command's JSON list. None when it cannot be read back (that run then cannot be resumed)."""
+    r = (prov or {}).get("resume") or {}
+    if not r.get("read_back"):
+        return tag
+    import shlex
+    try:
+        if os.name == "nt":  # `windows: read_back`: an argv run in the workdir
+            wb = ((prov or {}).get("windows") or {}).get("read_back")
+            if not wb:
+                return None
+            out = subprocess.run([shutil.which(wb[0]) or wb[0]] + [str(x) for x in wb[1:]], cwd=workdir,
+                                 capture_output=True, text=True, encoding="utf-8", timeout=60).stdout
+        else:
+            out = subprocess.run(r["read_back"].format(workdir=shlex.quote(workdir)), shell=True, capture_output=True,
+                                 text=True, timeout=60).stdout
+        return next((s["id"] for s in json.loads(out) if isinstance(s, dict) and s.get("title") == tag), None)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return None
+
+
+def cmd_run(a):
+    root = repo_root()
+    cfg = load_company(root)
+    remember_product(root, cfg)
+    s = on_provider(cfg, resolve(cfg, a.role, a.tier, family=a.family, backup=a.backup, avoid=a.avoid or ()), a.provider)
+    task = a.task if a.task else read(a.task_file)
+    if getattr(a, "brief", None):  # the dispatcher's brief (templates/DISPATCH.md) goes before the task
+        task = read(a.brief).rstrip("\n") + "\n\n" + task
+    workdir = os.path.abspath(a.workdir or root)
+    spath, key = sessions_path(root), (os.path.abspath(a.task_file) if a.task_file else None)
+    resume_id = None
+    if a.resume:
+        if a.role != "builder" or not a.task_file:
+            sys.exit("company run: --resume works only for builder with --task-file")
+        rec = sessions_load(spath).get(key)
+        why = resume_check(rec, s, providers_all()[s["provider"]], workdir, datetime.datetime.now())
+        if why:
+            print(f"[company run] not resuming: {why}; starting a fresh run from the task file", file=sys.stderr)
+        else:
+            resume_id = rec["session"]
+
+    def prompt_for(seat, note=""):
+        if contract(root, cfg, a.role):
+            return (re.sub(r"^<!--.*?-->\n", "", contract_body(root, cfg, a.role, seat)) + note
+                    + f"\nWork in {workdir}. Task:\n{task}\n")
+        return (f"You are the {a.role} of {cfg.get('product')}'s company. Read in full, in order, and follow:\n"
+                f"1. {kit_path('company', 'COMPANY.md')}\n2. {kit_path('company', 'roles', a.role + '.md')}\n"
+                f"3. {root}/company/roles/{a.role}.md (if it exists)\n4. {root}/AGENTS.md, {root}/PRODUCT.md, {root}/company/company.yml\n"
+                f"{note}\nWork in {workdir}. Task:\n{task}\n")
+
+    def session_for(seat, again_id=None):
+        """(provider args, handle) tying this run to its own log, for every role: a session id on a provider with
+        `resume:` (or the tag to read it back by; only a builder's goes into sessions.json), else ("", a run id tag
+        that cmd_for writes at the end of the prompt)."""
+        r = providers_all()[seat["provider"]].get("resume")
+        sid = again_id or str(uuid.uuid4())
+        if not r:
+            return "", sid
+        return r["again" if again_id else "new"].format(id=sid), sid
+
+    def cmd_for(seat, note="", again_id=None):
+        args, sid = session_for(seat, again_id)
+        text = RESUME_PROMPT.format(task_file=key) if again_id else prompt_for(seat, note)
+        if not providers_all()[seat["provider"]].get("resume"):
+            text += f"\n(company run id: {sid})\n"
+        fd, pf = tempfile.mkstemp(prefix=f"company-{a.role}-", suffix=".md",
+                                  dir=os.path.expanduser("~/tmp") if os.path.isdir(os.path.expanduser("~/tmp")) else None)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        return headless_cmd(seat, pf, workdir, args), sid
+
+    cmd, sid = cmd_for(s, again_id=resume_id)
+    print(f"[company run] {a.role}: {s['provider']} · {s['model_id']}\n[company run] {cmd}", file=sys.stderr)
+    if one_family_note(a.role, s):
+        print(f"[company run] {one_family_note(a.role, s)}", file=sys.stderr)
+    if a.dry_run:
+        print(RESUME_PROMPT.format(task_file=key) if resume_id else prompt_for(s))
+        b = None if (a.backup or a.no_fallback) else try_backup(cfg, a.role, a.tier)
+        print(f"[company run] backup on outage: " + (f"{b['provider']} · {b['model_id']}" if b else "none"), file=sys.stderr)
+        return
+    rec = None
+    if state_on(cfg):  # state: v2 — runs are recorded as events (lib/run_state.py), not as RUNS.md rows
+        for line in state_prepare(root, cfg, workdir):
+            print(f"[company run] state: {line}", file=sys.stderr)
+    paths, slug = runs_paths(root, workdir, a.task_file, task)
+    if state_on(cfg):
+        import run_state
+        rec = run_state.Recorder(root, cfg, a.role, a.task_file, slug, dispatch=getattr(a, "dispatch", None))
+
+    def attempt(seat, command, label="", sid=None):
+        name = f"{seat['provider']} · {seat['model_id']} · tier {seat['tier']}{label}"
+        start = datetime.datetime.now()
+        run_id = None
+        if rec:
+            run_id = rec.started(seat, name, workdir)
+        else:
+            log_started(root, paths, f"| {start:%Y-%m-%d %H:%M} | {a.role} | {name} | {slug} | `{workdir}` | started | – |")
+        progress_hook(root)
+        env, known = key_env(seat["provider"])
+        env = dict(env or os.environ)
+        if run_id:
+            env.update(rec.env(run_id))
+        _env.set_both(env, "KIT", KIT)
+        _env.set_both(env, "STATE_DIR", _env.state_dir())
+        _env.mirror(env)
+        rc = 130  # v2: an interrupt (Ctrl+C) or an error before the end still records run.finished
+        try:
+            rc, tail = run_streaming(command, env, known, on_line=rec.output if rec else None)
+            said = next((l.strip() for l in tail.splitlines() if LIMIT_RE.search(l)), "") if rc != 0 else ""
+            outage = rc != 0 and (bool(OUTAGE_RE.search(tail)) or bool(said))
+            end = datetime.datetime.now()
+            mins = (end - start).total_seconds() / 60
+            prov = providers_all()[seat["provider"]]
+            if sid and sid != resume_id:  # a new session, not the resumed one: record the provider's own id for it
+                sid = session_read_back(prov, workdir, sid)
+                if not sid:
+                    print(f"[company run] {seat['provider']}: could not read this run's session id back; it cannot be "
+                          f"resumed and its tokens are unknown", file=sys.stderr)
+            tok = run_tokens(seat["provider"], sid, start)
+        except BaseException:
+            if rec:
+                rec.finished(run_id, rc or 1, (datetime.datetime.now() - start).total_seconds() / 60, False, None)
+            raise
+        entry = {"start": f"{start:%Y-%m-%d %H:%M}", "end": f"{end:%Y-%m-%d %H:%M}", "role": a.role, "seat": name,
+                 "provider": seat["provider"], "model_id": seat["model_id"], "tier": seat["tier"], "work": slug,
+                 "workdir": workdir, "exit": rc, "via": "company run", "session": sid,
+                 "source": "session" if tok else "unknown"}
+        entry.update(tok or {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "usd": 0.0, "models": []})
+        if rec:
+            rec.finished(run_id, rc, mins, outage, tok)
+        else:
+            log_run(paths, f"| {end:%Y-%m-%d %H:%M} | {a.role} | {name} | {slug} | `{workdir}` | "
+                           f"exit {rc}, {mins:.0f} min{', outage or quota' if outage else ''} | {tokens_cell(entry)} |")
+        ledger_add(root, entry)
+        if a.role == "builder" and key:  # this run's session, or none: an older record must not be resumed over it
+            now = datetime.datetime.now()
+            sessions_put(spath, key, {"provider": seat["provider"], "model_id": seat["model_id"], "session": sid,
+                                      "workdir": workdir, "ended": now.isoformat(timespec="seconds"), "exit": rc,
+                                      "resumed": resume_id is not None} if sid and prov.get("resume") else None, now)
+        progress_refresh(root)
+        return rc, outage, said
+
+    rc, outage, said = attempt(s, cmd, (" · backup" if a.backup else "") + (" · resume" if resume_id else ""), sid)
+    if outage and not a.no_fallback:
+        # 1. the same model through another provider (its own quota), 2. the backup family
+        nexts = [(alt_route(cfg, s), " · other route")]
+        if not a.family:  # --backup started on the first backup; a variant role still has its second
+            nexts += [(b, " · backup") for b in try_backups(cfg, a.role, a.tier, a.avoid or ())[1 if a.backup else 0:]]
+        tried = s
+        for b, label in nexts:
+            if not b:
+                continue
+            note = (f"\nNote: this task was started on {seat_line(tried)} via {tried['provider']}, which stopped on a quota "
+                    f"or outage error. Check {workdir} (git status, git log, the task's status file) for work it already did; "
+                    f"keep what is right and finish the task. Do not start over without reason.\n")
+            bcmd, bsid = cmd_for(b, note)
+            print(f"[company run] {tried['provider']} · {tried['model_id']} stopped on a quota/outage error; re-running on "
+                  f"{b['provider']} · {b['model_id']}\n[company run] {bcmd}\n[company run] if it stays down: "
+                  f"`company down {tried['family']}` (the model family) or `company down {tried['provider']} --provider`",
+                  file=sys.stderr)
+            if said:
+                import moves
+                # the tool's own words say a limit: that model is down until checked again, and the move is recorded
+                set_down("down_models", tried["model_id"], {"since": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                                           "reason": "limit: " + said[:160]})
+                moves.record(root, a.role, tried, b, said[:160])
+            rc, outage, said = attempt(b, bcmd, label, bsid)
+            tried = b
+            if not outage:
+                break
+        else:
+            if tried is s:
+                print(f"[company run] {s['family']} stopped on a quota/outage error and {a.role} has no other route or backup",
+                      file=sys.stderr)
+    if rec:
+        print(f"[company run] recorded as events in {rec.p.data} (`company state show`)", file=sys.stderr)
+        rec.close()
+    else:
+        print(f"[company run] recorded in {', '.join(os.path.relpath(p, root) for p in paths)}", file=sys.stderr)
+    sys.exit(rc)
+
+
+def cmd_runs(a):
+    """`company runs [list]`: every open RUNS.md row of this product with its state; `reconcile`: close the
+    stopped ones with a `stopped (no exit recorded; started …)` row (runs.py). Never rewrites a row."""
+    import runs
+    root = repo_root()
+    main = main_checkout(root) or root
+    if runs.processes() is None:
+        die("company runs: `ps` cannot run here, so no run can be told alive or stopped")
+    if a.action == "reconcile":
+        closed = runs.reconcile(main, dry=a.dry_run)
+        for r in closed:
+            print(("would close: " if a.dry_run else "closed: ") + r["line"])
+        print(f"{len(closed)} run(s) {'would be ' if a.dry_run else ''}closed (process gone, no exit recorded)")
+        if closed and not a.dry_run:
+            progress_refresh(root)
+        return
+    rows = runs.judge(runs.open_rows(runs.run_paths(main)), main, runs.processes())
+    for r in rows:
+        print(f"{r['when']:%Y-%m-%d %H:%M}  {r['state']:8} {r['role']:10} {r['work']}  {r['workdir']}")
+    n = {s: sum(1 for r in rows if r["state"] == s) for s in ("running", "stopped", "unknown")}
+    print(f"{len(rows)} open: {n['running']} running, {n['stopped']} stopped, {n['unknown']} unknown"
+          + ("; `company runs reconcile` closes the stopped ones" if n["stopped"] else ""))
+
+
+def cmd_progress(a):
+    root = repo_root()
+    cfg = load_company(root)
+    import progress, progress_html
+    model = progress.collect(root, cfg.get("product"))
+    if not a.no_html:
+        write(os.path.join(model["root"], "company", "progress.html"), progress_html.render(model))
+    if a.json:
+        print(json.dumps(model, indent=1, ensure_ascii=False))
+    else:
+        print(progress.table(model, show_all=a.all), end="")
+    if not a.no_html:
+        progress_hook(root, "always" if a.open else "auto", model=model)
+
+
+def cmd_serve(a):
+    root = repo_root()
+    cfg = load_company(root) if has_company(root) else {}  # none yet: the console opens on "Start a company"
+    if cfg: remember_product(root, cfg)
+    import progress_serve
+    progress_serve.serve(root, cfg.get("product"), a.port, cfg=cfg)
+
+
+def cmd_console(a):
+    """`company console [list] [--all]` · `company console default <slug|none>`: the companies the one console
+    shows (lib/registry.py) and the default one (`/` opens it; first in the header's list)."""
+    import registry
+    if a.action == "default":
+        if not a.slug:
+            print(registry.default() or "none")
+            return
+        try:
+            registry.set_default(None if a.slug == "none" else a.slug)
+        except ValueError as e:
+            die(str(e))
+        print(f"default company: {a.slug}")
+        return
+    d = registry.default()
+    rows = registry.entries() if a.all else registry.listed()
+    if not rows:
+        print("no company is listed yet (run `company refresh` in a product folder)")
+    for e in rows:
+        mark = " (default)" if e["slug"] == d else ""
+        why = f"  [{e['why']}]" if e["why"] else (f"  [error: {e['error']}]" if e["error"] else "")
+        print(f"{e['slug']:20} {e['name']:24} {e['root'] or '-'}{mark}{why}")
+
+
+def cmd_dispatch(a):
+    """`company dispatch [status|plan|on|off|pause]`: the dispatcher of this product (state: v2). `plan` prints what
+    one tick would start now and every hold, writing and starting nothing; on/off/pause is the CEO's switch."""
+    root = main_checkout(repo_root())
+    cfg = load_company(root)
+    import dispatch
+    import events
+    import state
+    if not state.enabled(cfg):
+        print("The dispatcher needs the recorded state (state: v2); this product keeps its state in files.",
+              file=sys.stderr)
+        sys.exit(2)
+    if a.action in dispatch.MODES:
+        save_company(root, dispatch.set_mode(cfg, a.action, events.machine()["id"]))
+        cfg = load_company(root)
+    d = dispatch.config(cfg)
+    p = state.for_root(root, cfg)
+    try:
+        print("dispatcher: %s%s" % (d["mode"], (" (since %s, machine %s)" % (d["since"], d["machine"]))
+                                     if d["mode"] != "off" and d["since"] else ""))
+        print("limits: %d runs at once, %d per family, quota stop %d%%, %d a day, never: %s"
+              % (d["max_runs"], d["max_per_family"], d["quota_stop"], d["daily_cap"], ", ".join(d["never"]) or "–"))
+        if a.action == "plan":
+            if p.has_data():
+                p.ingest()
+            pl = dispatch.plan(p, root, cfg)
+            print("today: %d dispatched · open: %d · waiting from before it was turned on: %d"
+                  % (pl["today"], len(pl["open"]), pl["before"]))
+            for t in pl["start"]:
+                print("would start: %s · %s · %s · %s" % (t["role"], t["rule"], t["item"], t["why"]))
+            for t in pl["held"]:
+                print("held: %s · %s · %s · %s" % (t["role"], t["rule"], t["item"], t["held"]))
+            if not pl["start"] and not pl["held"]:
+                print("nothing to start")
+        else:
+            st = dispatch.read_status(p)
+            print("last tick: %s · today: %s · running: %d · held: %d · stuck: %d"
+                  % (st.get("ticked") or "never (is `company serve` running?)", st.get("today", 0),
+                     len(st.get("running") or []), len(st.get("held") or []), len(st.get("stuck") or [])))
+            for t in st.get("held") or []:
+                print("held: %s · %s · %s" % (t["role"], t["title"], t["why"]))
+    finally:
+        p.close()
+
+
+def cmd_open(a):
+    """Start the page server if it is not up and open the console in the browser. The port is COMPANY_PORT (default
+    8795); when another product's console (or another program) holds it, the next free port is taken (that server is
+    never touched). In a folder with no company the console opens on "Start a company"."""
+    root = repo_root()
+    import progress_serve
+    port = int(_env.get("PORT") or progress_serve.PORT)
+    if _env.get("PROGRESS") == "0":
+        die("the page server is turned off (COMPANY_PROGRESS=0); run `company serve` in another terminal instead")
+    setup = not has_company(root)
+    if not setup: remember_product(root)
+    got = progress_serve.ensure(root, "never", company_bin=os.path.realpath(__file__), port=port, hop=True,
+                                setup=setup)
+    if not got or not got.startswith("http"):
+        die(f"the console could not start on 127.0.0.1:{port} or the {progress_serve.HOP} ports after it "
+            f"(see company/.dispatch/serve.log, or set COMPANY_PORT)")
+    print(got)
+    if not a.no_browser and not progress_serve.open_url(got):
+        print("open that address in your browser", file=sys.stderr)
+
+
+def cmd_dashboard(a):
+    """Write company/dashboard.html (the dashboard page, data inlined) in the main checkout and say how to publish it."""
+    root = repo_root()
+    cfg = load_company(root)
+    if not a.no_sync:
+        try:
+            import usage
+            usage.sync(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=8), usage.load_models(),
+                       usage.load_config()["products"])
+        except Exception as e:
+            print(f"[company] token ledger sync skipped: {e}", file=sys.stderr)
+    import dashboard
+    if not a.out:  # the default path is inside the product's checkout
+        ensure_gitignore(main_checkout(root) or root)
+    out, size = dashboard.build(root, cfg.get("product"), a.out)
+    print(f"[company] dashboard: {out} ({max(1, size // 1024)} KB)")
+    url = cfg.get("dashboard_artifact")
+    how = f"Artifact publish file_path={out}" + (f" url={url}" if url else
+                                                 "; then add `dashboard_artifact: <its url>` to company/company.yml")
+    print(f"[company] publish it from the CEO's Claude Code session: {how}")
+
+
+def register_for_usage(root):
+    """Best effort: list this product in `company usage` (usage.yml products)."""
+    try:
+        import usage
+        usage.register_product(main_checkout(root) or root)
+    except Exception:
+        pass
+    remember_product(root)
+
+
+def remember_product(root, cfg=None):
+    """Best effort: this product's main checkout in the machine's list of companies (lib/registry.py)."""
+    try:
+        import registry
+        registry.remember(main_checkout(root) or root, cfg)
+    except Exception as e:
+        print(f"[company] not listed for the console: {e}", file=sys.stderr)
+
+
+def cmd_usage(a):
+    import usage
+    usage.main(a.extra + a.rest)  # options before the action (`company usage --by-role`) arrive in a.extra
+
+
+def cmd_keys(a):
+    """`company keys [list] | set ID | rm ID | test ID | signin TOOL subscription|api_key`: the console's API keys from
+    the terminal. `set` reads the secret from stdin (hidden prompt on a terminal), never from an argument."""
+    import keystore
+    cat, provs = key_catalogue(), providers_all()
+    try:
+        if a.action == "list":
+            m = keystore.load_meta()
+            print(f"store for new keys: {keystore.backend()}")
+            for kid, k in cat.items():
+                e = m["keys"].get(kid)
+                print(f"  {kid:11} {k['label']:16} " + (f"saved {e['saved']} ••••{e['last4']} ({e['backend']})" if e else "not saved"))
+            for tool in provs:
+                print(f"  sign-in {tool:9} {keystore.signin(tool)}")
+        elif a.action == "set":
+            if sys.stdin.isatty():
+                import getpass
+                secret = getpass.getpass(f"{a.name} key (hidden): ")
+            else:
+                secret = sys.stdin.readline()
+            e = keystore.save(a.name, secret, cat)
+            print(f"saved {a.name} {e['masked']} ({e['backend']})")
+        elif a.action == "rm":
+            print(f"removed {a.name}" if keystore.delete(a.name, cat) else f"{a.name} was not saved")
+        elif a.action == "test":
+            r = keystore.test(a.name, cat)
+            print(("ok" if r["ok"] else "failed" if r["ok"] is False else "no test") +
+                  (f" · HTTP {r['status']}" if r["status"] else "") + (f" · {r['latency_ms']} ms" if r["latency_ms"] else "") +
+                  (f" · {r['error']}" if r["error"] else ""))
+            if r["ok"] is False:
+                sys.exit(1)
+        elif a.action == "signin":
+            if a.mode is None:
+                die("usage: company keys signin TOOL subscription|api_key")
+            print(f"{a.name}: {keystore.set_signin(a.name, a.mode, provs)}")
+    except keystore.KeyError_ as e:
+        die(str(e), 2)
+
+
+def cmd_fonts(a):
+    """`company fonts [status] | arabic <folder> | arabic --off`: the console's Arabic font (Thmanyah Sans) from the
+    owner's own copy on this machine (the woff2 folder as Thmanyah ships it; nothing is copied or changed)."""
+    import fonts
+    if a.action == "arabic":
+        if a.off:
+            print("Arabic font off" if fonts.off() else "the Arabic font was already off")
+            return
+        if not a.folder:
+            die("company fonts arabic: give the woff2 folder, or --off", 2)
+        try:
+            fonts.set_arabic(a.folder)
+        except fonts.FontError as e:
+            die(f"Arabic font not set: {e}", 2)
+    st = fonts.status()
+    if not st["on"]:
+        print(f"Arabic font: off (the system font). Get Thmanyah Sans at {st['link']}, then "
+              "`company fonts arabic <woff2 folder>`")
+    elif st["found"]:
+        print(f"Arabic font: Thmanyah Sans from {fonts.arabic_dir()} (served to the console on 127.0.0.1 only)")
+    else:
+        print(f"Arabic font: on, but {fonts.arabic_dir()} lacks {', '.join(st['missing'])} (the system font is used)")
+
+
+def restart_after_update():
+    """A running console keeps the old code until it restarts: restart the ones this kit serves (same port)."""
+    import progress_serve
+    import usage
+    roots = list(usage.load_config().get("products") or [])
+    try:
+        roots.append(main_checkout(repo_root()) or repo_root())
+    except SystemExit:
+        pass
+    for root, port, how in progress_serve.restart_consoles(roots, os.path.realpath(__file__)):
+        if how == "restarted":
+            print(f"[company] console restarted on the new kit: {progress_serve.app_url(port)} ({root})")
+        else:
+            print(f"[company] the console for {root} did not come back on port {port}; start it with "
+                  f"`company serve --port {port}` there", file=sys.stderr)
+
+
+def cmd_update(a):
+    """`company update [--no-restart]`: pull the kit (`git pull --ff-only`) and restart consoles."""
+    return update_git(a)
+
+
+def update_git(a):
+    """Pull a git checkout (`git pull --ff-only`) and restart running consoles."""
+    if not os.path.exists(os.path.join(KIT, ".git")):  # a linked worktree's .git is a file
+        die(f"{kit_path()} is not a git checkout; update it the way it was installed", 2)
+    dirty = subprocess.run(["git", "-C", KIT, "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
+    if dirty:
+        die(f"{kit_path()} has local changes; commit or stash them first", 2)
+    head = lambda: subprocess.run(["git", "-C", KIT, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    before = head()
+    r = subprocess.run(["git", "-C", KIT, "pull", "--ff-only"], text=True)
+    if r.returncode != 0:
+        die("git pull --ff-only failed (see above)", r.returncode)
+    if head() == before:
+        return
+    data_access_after_update()
+    if getattr(a, "no_restart", False):
+        return
+    restart_after_update()
+
+
+def cmd_state(a):
+    """`company state show|rebuild|doctor|init|import|switch|adopt` (lib/state.py, lib/datarepo.py,
+    lib/state_import.py, lib/state_switch.py)."""
+    import state
+    root = repo_root()
+    cfg = load_company(root)
+    try:
+        if a.action == "init":
+            import datarepo
+            code = datarepo.cli_init(root, cfg, a.data)
+            if code == 0 and a.data:
+                data_access_hook(root, cfg)  # the data repo may have moved
+            sys.exit(code)
+        if a.action == "import":
+            import state_import
+            sys.exit(state_import.cli(root, cfg, data=a.data, dry=a.dry_run, as_json=a.json))
+        if a.action in ("switch", "adopt"):
+            import state_switch
+            if a.action == "adopt":
+                if not a.branch:
+                    die("company state adopt: name the branch, e.g. company state adopt task/foo", 2)
+                sys.exit(state_switch.adopt(root, cfg, a.branch))
+            _env.set_both(os.environ, "DATA_ACCESS_HOLD", "1")  # its refresh's output is not shown: report after it
+            code = state_switch.switch(root, cfg, os.path.realpath(__file__), yes=a.yes, force_open=a.force_open,
+                                       data=a.data)
+            _env.pop_both(os.environ, "DATA_ACCESS_HOLD")
+            if code == 0 and a.yes:
+                data_access_hook(root, load_company(root))
+            sys.exit(code)
+        sys.exit(state.cli(a.action, root, cfg, as_json=a.json))
+    except state.StateError as e:
+        die(str(e))
+
+
+def cmd_sync(a):
+    """`company sync` (lib/sync.py; `state: v2` only): commit this machine's events and docs, merge the other
+    machines', push. Never forced."""
+    import state, sync
+    root = repo_root()
+    try:
+        sys.exit(sync.cli(root, load_company(root)))
+    except state.StateError as e:
+        die(f"company sync: {e}")
+
+
+def cmd_v2(a):
+    """`company idea|item|task|ask|answer|reply|handoff` (lib/state_cmds.py; `state: v2` only)."""
+    import state, state_cmds
+    root = repo_root()
+    try:
+        sys.exit(state_cmds.cli(a, root, load_company(root)))
+    except state.StateError as e:
+        die(f"company {a.cmd}: {e}")
+
+
+def cmd_bg(a):
+    """`company bg -- COMMAND…`: start COMMAND detached (jobs.py); one argument is a shell string, several are quoted."""
+    import jobs, shlex
+    argv = a.command[1:] if a.command[:1] == ["--"] else a.command
+    if not argv:
+        die("company bg: give the command after `--`, e.g. company bg -- tools/deploy-local.sh gate --full", 2)
+    cmd = argv[0] if len(argv) == 1 else (list(argv) if os.name == "nt" else shlex.join(argv))  # Windows: no shell
+    try:
+        rec = jobs.start(cmd, log=a.log, cwd=a.cwd)
+    except RuntimeError as e:
+        die(f"company bg: {e}", 2)
+    print(f"started pid {rec['pid']} · log {rec['log']}")
+    print(f"wait with: company wait {rec['log']}")
+
+
+def cmd_wait(a):
+    """`company wait LOG`: block silently until the job ends or --max seconds pass; print only the result (jobs.py).
+    Exit status: the command's exit code, 75 while it still runs, 125 when it ended without an exit code."""
+    import jobs, time
+    rec = jobs.load(a.log)
+    if not rec:
+        die(f"company wait: no job for {a.log} (start long commands with `company bg -- <command>`)", 2)
+    t0 = time.monotonic()
+    code = jobs.wait(rec, max_s=a.max)
+    sys.stdout.write(jobs.report(rec, code, waited_s=time.monotonic() - t0, tail=a.tail, grep=a.grep))
+    sys.exit(jobs.STILL_RUNNING if code is None else code)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="company", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("start"); p.add_argument("--product"); p.add_argument("--providers"); p.add_argument("--lead-family")
+    p.add_argument("--answers"); p.add_argument("--yes", action="store_true")
+    p.add_argument("--terminal", action="store_true", help="ask the questions in the terminal, not in the console")
+    p.add_argument("--no-browser", action="store_true", help="with no company yet: print the console's address only")
+    p.add_argument("--no-data-access", action="store_true",
+                   help="never add the data repo to .claude/settings.local.json (company.yml data_access: false)")
+    p.add_argument("--files", action="store_true",
+                   help="keep the state in files (v1) instead of recorded state (v2, the default for a new company)")
+    p.add_argument("--data", help="the new company's data repo folder (default ~/company-data/<product slug>)")
+    p = sub.add_parser("hire"); p.add_argument("role"); p.add_argument("--answers")
+    p = sub.add_parser("onboarding"); p.add_argument("role"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("fire"); p.add_argument("role"); p.add_argument("--force", action="store_true")
+    sub.add_parser("refresh"); sub.add_parser("status"); sub.add_parser("where")
+    p = sub.add_parser("seat"); p.add_argument("role"); p.add_argument("--tier"); p.add_argument("--cmd", action="store_true", dest="show_cmd")
+    p.add_argument("--prompt-file"); p.add_argument("--workdir"); p.add_argument("--family"); p.add_argument("--backup", action="store_true")
+    p.add_argument("--avoid", action="append"); p.add_argument("--provider")
+    p = sub.add_parser("run"); p.add_argument("role"); g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--task"); g.add_argument("--task-file"); p.add_argument("--tier"); p.add_argument("--workdir")
+    p.add_argument("--family"); p.add_argument("--backup", action="store_true"); p.add_argument("--no-fallback", action="store_true")
+    p.add_argument("--avoid", action="append"); p.add_argument("--provider")
+    p.add_argument("--dry-run", action="store_true"); p.add_argument("--resume", action="store_true")
+    p.add_argument("--brief", help="a file put before the task (the dispatcher's brief)")
+    p.add_argument("--dispatch", help="the dispatcher's start id, recorded on the run (state: v2)")
+    p = sub.add_parser("progress"); p.add_argument("--all", action="store_true"); p.add_argument("--json", action="store_true")
+    p.add_argument("--no-html", action="store_true"); p.add_argument("--open", action="store_true")
+    p = sub.add_parser("runs"); p.add_argument("action", nargs="?", default="list", choices=["list", "reconcile"])
+    p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("open"); p.add_argument("--no-browser", action="store_true")
+    p = sub.add_parser("dispatch"); p.add_argument("action", nargs="?", default="status",
+                                                   choices=["status", "plan", "on", "off", "pause"])
+    p = sub.add_parser("serve"); p.add_argument("--port", type=int, default=int(_env.get("PORT") or 8795))
+    p = sub.add_parser("console"); p.add_argument("action", nargs="?", default="list", choices=["list", "default"])
+    p.add_argument("slug", nargs="?"); p.add_argument("--all", action="store_true")
+    p = sub.add_parser("dashboard"); p.add_argument("--out"); p.add_argument("--no-sync", action="store_true")
+    p = sub.add_parser("usage", add_help=False); p.add_argument("rest", nargs=argparse.REMAINDER)
+    p = sub.add_parser("bg"); p.add_argument("--log"); p.add_argument("--cwd")
+    p.add_argument("command", nargs=argparse.REMAINDER)
+    p = sub.add_parser("keys"); p.add_argument("action", nargs="?", default="list", choices=["list", "set", "rm", "test", "signin"])
+    p.add_argument("name", nargs="?"); p.add_argument("mode", nargs="?")
+    p = sub.add_parser("update"); p.add_argument("--no-restart", action="store_true",
+                                                 help="leave running consoles on the old code")
+    p = sub.add_parser("fonts"); p.add_argument("action", nargs="?", default="status", choices=["status", "arabic"])
+    p.add_argument("folder", nargs="?"); p.add_argument("--off", action="store_true")
+    p = sub.add_parser("state"); p.add_argument("action", nargs="?", default="show", choices=["show", "rebuild", "doctor", "init", "import", "switch", "adopt"])
+    p.add_argument("branch", nargs="?", help="adopt: the branch whose work-folder changes move to the data repo")
+    p.add_argument("--json", action="store_true"); p.add_argument("--data")
+    p.add_argument("--dry-run", action="store_true", help="import: count only, write nothing")
+    p.add_argument("--yes", action="store_true", help="switch: do it (without: print what it would do)")
+    p.add_argument("--force-open", action="store_true", help="switch: go on with open worktrees or runs")
+    import state_cmds
+    state_cmds.add_parsers(sub)
+    sub.add_parser("sync")
+    p = sub.add_parser("data-access", help="let Claude Code write the data repo without asking (or stop it)")
+    p.add_argument("action", nargs="?", default="show", choices=["show", "on", "off", "ensure"])
+    p = sub.add_parser("wait"); p.add_argument("log"); p.add_argument("--max", type=int, default=540)
+    p.add_argument("--tail", type=int, default=15); p.add_argument("--grep")
+    p = sub.add_parser("seats", help="seat research: one model of each family suggests the seats")
+    p.add_argument("action", choices=["research"]); p.add_argument("--out"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("check", help="run one short test prompt on a model marked down; available again when it passes")
+    p.add_argument("family", metavar="NAME"); p.add_argument("--provider", action="store_true"); p.add_argument("--model", action="store_true")
+    for name in ("down", "up"):
+        p = sub.add_parser(name); p.add_argument("family", metavar="NAME"); p.add_argument("--provider", action="store_true")
+        p.add_argument("--model", action="store_true")
+        if name == "down":
+            p.add_argument("--reason")
+    a, a.extra = ap.parse_known_args()
+    if a.extra and a.cmd != "usage":
+        ap.error("unrecognized arguments: %s" % " ".join(a.extra))
+    {"start": cmd_start, "hire": cmd_hire, "onboarding": cmd_onboarding, "fire": cmd_fire, "refresh": lambda a: cmd_refresh(repo_root()),
+     "status": lambda a: cmd_status(), "where": cmd_where, "seat": cmd_seat, "run": cmd_run,
+     "progress": cmd_progress, "runs": cmd_runs, "serve": cmd_serve, "console": cmd_console, "open": cmd_open, "dispatch": cmd_dispatch, "dashboard": cmd_dashboard,
+     "down": cmd_down, "check": cmd_check, "seats": cmd_seats, "up": lambda a: cmd_down(a, up=True), "usage": cmd_usage,
+     "bg": cmd_bg, "wait": cmd_wait, "keys": cmd_keys, "update": cmd_update,
+     "fonts": cmd_fonts, "state": cmd_state, "idea": cmd_v2, "item": cmd_v2, "items": cmd_v2, "task": cmd_v2, "ask": cmd_v2,
+     "answer": cmd_v2, "reply": cmd_v2, "handoff": cmd_v2, "sync": cmd_sync, "data-access": cmd_data_access}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

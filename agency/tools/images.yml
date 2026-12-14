@@ -1,0 +1,18 @@
+# Image generators for `agency image` (static-designer, designer, brand-designer). Like providers/: swap here, not in roles.
+# A client picks one in CLIENT.md → images.generator; empty = `default`. Keys come from the environment, never from files.
+default: gemini
+generators:
+  gemini:
+    enabled: false                    # on hold by the owner (2026-10-05): no paid image quota yet
+    api: gemini                       # Google Generative Language API, generateContent with an IMAGE response
+    key_env: GEMINI_API_KEY
+    models:                           # tier → model; the role's task picks the tier (default: mid)
+      low: gemini-3.1-flash-lite-image
+      mid: gemini-3.1-flash-image
+      high: gemini-3-pro-image        # best text rendering (Arabic labels, posters)
+    notes: free tier first; paid use beyond it needs the owner (AGENCY.md → Limits → Money)
+  openai:
+    enabled: false                    # turn on when an OPENAI_API_KEY exists and the owner agrees
+    api: openai
+    key_env: OPENAI_API_KEY
+    models: { low: gpt-image-1-mini, mid: gpt-image-1, high: gpt-image-1 }

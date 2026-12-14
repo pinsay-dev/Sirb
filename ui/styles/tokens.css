@@ -1,0 +1,117 @@
+/* Noto Sans Arabic (SIL OFL 1.1, ui/assets/noto-sans-arabic/OFL.txt), shipped in the kit and served by the console
+   itself: the Arabic font on any machine. Thmanyah Sans comes first when this machine set it up (fonts.css). */
+@font-face { font-family: "Noto Sans Arabic"; src: url(../assets/noto-sans-arabic/noto-sans-arabic-400.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0898-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "Noto Sans Arabic"; src: url(../assets/noto-sans-arabic/noto-sans-arabic-500.woff2) format("woff2"); font-weight: 500; font-style: normal; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0898-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "Noto Sans Arabic"; src: url(../assets/noto-sans-arabic/noto-sans-arabic-700.woff2) format("woff2"); font-weight: 700; font-style: normal; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0898-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+
+/* Design tokens: DESIGN.md "Tokens". Light on :root, dark under [data-theme="dark"] (set by lib/theme.js). */
+:root {
+  color-scheme: light;
+  --bg: oklch(0.985 0.004 85);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.96 0.006 85);
+  --rail: oklch(0.27 0.05 265);
+  --rail-fg: oklch(0.93 0.01 265);
+  --fg: oklch(0.22 0.015 260);
+  --fg-muted: oklch(0.47 0.015 260);
+  --line: oklch(0.89 0.008 85);
+  --accent: oklch(0.50 0.17 265);
+  --accent-fg: oklch(0.99 0 0);
+  --dept-ceo: oklch(0.25 0.02 260);
+  --dept-plan: oklch(0.50 0.17 265);
+  --dept-build: oklch(0.55 0.10 190);
+  --dept-check: oklch(0.50 0.16 305);
+  --dept-ship: oklch(0.58 0.14 40);
+  --ok: oklch(0.55 0.13 150);
+  --warn: oklch(0.66 0.14 75);
+  --danger: oklch(0.55 0.19 27);
+  --info: oklch(0.55 0.11 235);
+  --ok-soft: oklch(0.96 0.03 150);
+  --warn-soft: oklch(0.96 0.03 75);
+  --danger-soft: oklch(0.96 0.03 27);
+  --info-soft: oklch(0.96 0.03 235);
+  --accent-soft: oklch(0.96 0.03 265);
+  /* text on a -soft background: the state hue, dark enough for 4.5:1 */
+  --ok-ink: oklch(0.42 0.11 150);
+  --warn-ink: oklch(0.45 0.10 70);
+  --danger-ink: oklch(0.45 0.17 27);
+  --info-ink: oklch(0.43 0.10 235);
+  --accent-ink: oklch(0.45 0.17 265);
+
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", "SF Arabic", Tahoma, sans-serif;
+  /* Arabic: Thmanyah Sans when the owner turned it on (fonts.css, served from their own copy) or installed it, else the
+     bundled Noto Sans Arabic (above), else the system's */
+  --font-ar: "Thmanyah Sans", "Noto Sans Arabic", "SF Arabic", Tahoma, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --t-xs: 0.75rem;
+  --t-sm: 0.8125rem;
+  --t-base: 0.875rem;
+  --t-md: 1rem;
+  --t-lg: 1.1875rem;
+  --t-xl: 1.4375rem;
+  --t-2xl: 1.75rem;
+  --w-regular: 400;
+  --w-medium: 550;
+  --w-bold: 650;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-badge: 8px;
+  --shadow-pop: 0 8px 24px oklch(0.2 0.02 260 / 0.18);
+
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --dur: 160ms;
+  --rail-w: 240px;
+}
+
+/* Thmanyah Sans and Noto Sans Arabic ship 400 / 500 / 700 (no 550, 650): the Arabic UI uses its real weights */
+:root[lang="ar"] {
+  --font: var(--font-ar);
+  --w-medium: 500;
+  --w-bold: 700;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: oklch(0.17 0.012 260);
+  --surface: oklch(0.21 0.014 260);
+  --surface-2: oklch(0.25 0.016 260);
+  --rail: oklch(0.13 0.02 265);
+  --rail-fg: oklch(0.88 0.01 265);
+  --fg: oklch(0.94 0.006 85);
+  --fg-muted: oklch(0.72 0.01 260);
+  --line: oklch(0.32 0.016 260);
+  --accent: oklch(0.70 0.14 265);
+  --accent-fg: oklch(0.15 0.02 265);
+  --dept-ceo: oklch(0.90 0.01 85);
+  --dept-plan: oklch(0.70 0.14 265);
+  --dept-build: oklch(0.74 0.10 190);
+  --dept-check: oklch(0.72 0.13 305);
+  --dept-ship: oklch(0.74 0.12 40);
+  --ok: oklch(0.75 0.13 150);
+  --warn: oklch(0.80 0.13 80);
+  --danger: oklch(0.70 0.17 27);
+  --info: oklch(0.74 0.10 235);
+  --ok-soft: oklch(0.28 0.04 150);
+  --warn-soft: oklch(0.28 0.04 75);
+  --danger-soft: oklch(0.28 0.04 27);
+  --info-soft: oklch(0.28 0.04 235);
+  --accent-soft: oklch(0.28 0.04 265);
+  --ok-ink: oklch(0.85 0.10 150);
+  --warn-ink: oklch(0.87 0.11 80);
+  --danger-ink: oklch(0.84 0.11 27);
+  --info-ink: oklch(0.85 0.08 235);
+  --accent-ink: oklch(0.84 0.10 265);
+  --shadow-pop: 0 8px 24px oklch(0 0 0 / 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur: 0ms; }
+}

@@ -1,0 +1,31 @@
+name: agy                            # Antigravity CLI (Gemini)
+enabled: true
+families: [gemini]
+# agy's Claude route (Opus/Sonnet 5.5, own quota) is OFF since 2026-10-08: its Claude quota is too small (CEO).
+# To turn it back on: headless_families: [claude] (the agy_cli ids stay in rules/models.yml).
+headless_families: []
+knowledge: <kit>/knowledge/delegation/agy.md
+# workdir must be inside a trusted folder (~/.gemini/trustedFolders.json); print mode auto-denies commands without the flag
+headless: 'cd {workdir} && agy -p "$(cat {prompt_file})" --model {model} --print-timeout 30m --dangerously-skip-permissions'
+# Windows (no shell, `company run` D4): the line asking it to read the prompt file comes last, after -p
+windows:
+  argv: [agy, --model, '{model}', --print-timeout, 30m, --dangerously-skip-permissions, -p]
+  prompt: file
+# no `resume:` block (lead.md "Resume once"): `agy --conversation <id>` can resume, but `company run` cannot give it an
+# id up front, and Gemini's implicit prompt cache has no published lifetime (no storage fee; agy keeps no paid explicit
+# cache). A fix here is always a fresh run (2026-10-14).
+agents:
+  path: .agents/agents/{role}/agent.md
+  native: agy-native.md.tmpl         # frontmatter model = family alias only (`flash`, or `pro` for Gemini 4 Argon); a full id drops the agent silently
+# The console (company/lib/detect.py, api.py): label, install link, sign-in check. No API-key mode.
+label: Antigravity CLI
+links: { install: 'https://antigravity.google/', signup: 'https://one.google.com/about/ai-premium' }
+check:
+  bin: agy
+  version: [agy, --version]
+  signin: [agy, models]
+  signed_in: '(?i)gemini'
+# What it offers today (lib/catalog.py, the console's Find models): `agy models` prints `<id>\t<label>` lines.
+models:
+  list: [agy, models]
+  pattern: '^(?P<id>[a-z0-9][\w.-]*)\t(?P<label>.+)$'

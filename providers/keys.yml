@@ -1,0 +1,46 @@
+# API keys the console can store (company/lib/keystore.py) and test. Secrets are never in this repo: they live in
+# the OS keychain (or an owner-only file) under the id below. `env`: variables a tool reads the key from;
+# `tools`: providers/*.yml that can run on it; `test`: a free, read-only request that proves the key works
+# (`{key}` is replaced by the secret in a header only). No `test` = cannot be tested before a run.
+keys:
+  anthropic:
+    label: Anthropic
+    env: [ANTHROPIC_API_KEY]
+    tools: [claude]
+    signup: 'https://console.anthropic.com/settings/keys'
+    test: { url: 'https://api.anthropic.com/v1/models', headers: { x-api-key: '{key}', anthropic-version: '2023-06-01' } }
+  openai:
+    label: OpenAI
+    env: [OPENAI_API_KEY, CODEX_API_KEY]
+    tools: [codex]
+    signup: 'https://platform.openai.com/api-keys'
+    test: { url: 'https://api.openai.com/v1/models', headers: { Authorization: 'Bearer {key}' } }
+  zhipu:
+    label: Z.AI (GLM)
+    env: [ZHIPU_API_KEY]
+    tools: [opencode]
+    signup: 'https://z.ai/manage-apikey/apikey-list'
+  google:
+    label: Google Gemini
+    env: [GEMINI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY]
+    tools: []
+    signup: 'https://aistudio.google.com/apikey'
+    test: { url: 'https://generativelanguage.googleapis.com/v1beta/models', headers: { x-goog-api-key: '{key}' } }
+  openrouter:
+    label: OpenRouter
+    env: [OPENROUTER_API_KEY]
+    tools: []
+    signup: 'https://openrouter.ai/settings/keys'
+    test: { url: 'https://openrouter.ai/api/v1/key', headers: { Authorization: 'Bearer {key}' } }
+  groq:
+    label: Groq
+    env: [GROQ_API_KEY]
+    tools: []
+    signup: 'https://console.groq.com/keys'
+    test: { url: 'https://api.groq.com/openai/v1/models', headers: { Authorization: 'Bearer {key}' } }
+  mistral:
+    label: Mistral
+    env: [MISTRAL_API_KEY]
+    tools: []
+    signup: 'https://console.mistral.ai/api-keys'
+    test: { url: 'https://api.mistral.ai/v1/models', headers: { Authorization: 'Bearer {key}' } }

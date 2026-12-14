@@ -1,0 +1,97 @@
+# Arabic for the console's wizards (Start a company, Hire): each role's description and its onboarding questions,
+# keyed by the role and the exact English question text in <role>.md (without "(offer … detect)"). A question whose
+# English changes loses its Arabic here and shows in English until this file is updated; agents never read this file.
+descriptions:
+  pm: "مدير المنتج. يحوّل أفكار المدير التنفيذي إلى مواصفات بمعايير قبول قابلة للاختبار، ويحافظ على PRODUCT.md وخطة الطريق؛ يقرر ماذا ولماذا، لا كيف."
+  lead: "القائد التقني. يقرأ الكود مرة واحدة، ويتخذ كل قرار تصميم، ويكتب PLAN.md ومهامّ دقيقة للمنفّذين، ويختار مستوى كل مهمة، ويجيب عن البلاغات المتوقفة، ويدمج."
+  builder: "المنفّذ. ينفّذ ملف مهمة واحدًا من القائد بالضبط، ويلصق الدليل، ويتوقف مبلّغًا بدل أن يخمّن. لا يصمّم ولا يعيد الهيكلة."
+  reviewer: "المراجع، من عائلة نماذج غير عائلة القائد. يراجع كل ميزة مرة واحدة على فرعها كله، وكل إصلاح بعد الجودة على فرقه، مقابل الخطة والمواصفات؛ ملاحظات مرقّمة مع إصلاحاتها."
+  qa: "ضمان الجودة. يستعد أثناء بناء الميزة (QA-PLAN.md واختبار لكل معيار قبول)، ثم عند التسليم يشغّل الاختبارات عبر المشغّل؛ يصنّف الإخفاقات ويعيد فحص كل خلل سجّله. لا يعدّل كود المنتج."
+  devops: "العمليات. التكامل والنشر المستمر، والإصدارات، وسجلات التغيير، والنشر مع التحقق، والبنية التحتية، والنسخ الاحتياطية، وفحوص السلامة. الإنتاج والنشر العام يحتاجان المدير التنفيذي."
+  db-architect: "مهندس قواعد البيانات. قائد تخطيط لطبقة البيانات: مراجعات المخطط، وقواعد قاعدة البيانات، ووثائق تنفيذ دقيقة للمنفّذين. لا يلمس قاعدة بيانات."
+  security: "الأمن. مراجعات دورية وعند الطلب للأسرار والاعتماديات والمصادقة والانكشاف؛ ملاحظات متحقَّق منها تُسلَّم للقائد أو العمليات."
+  designer: "المصمم. اتجاه الواجهة لكل ميزة واتساق نظام التصميم عبر الواجهات؛ يراجع الشاشات المبنية مقابل الاتجاه."
+  docs: "التوثيق. يبقي الوثائق العامة وملفات README وسجلات التغيير وملاحظات الإصدار صحيحة؛ ويكتب مسودات الإعلانات للمدير التنفيذي."
+  media: "الإعلام. يبقي فيديوهات المنتج صادقة مع المنتج ويقترح جديدًا؛ يخطط للإنتاج ويفوّضه بالأصوات والأسماء والأسلوب المتفق عليها."
+  growth: "النمو. نصوص صفحات الهبوط، والجاهزية لمحركات البحث وبحث الذكاء الاصطناعي، ورؤى التحليلات تتحول إلى اقتراحات لمدير المنتج."
+  backend-lead: "قائد الواجهة الخلفية. في الميزات الكبيرة التي تشمل الطرفين، يحوّل عقد القائد الرئيسي إلى مهامّ للمنفّذين في الواجهة الخلفية، ولا يقرأ إلا كود الخادم؛ لا يغيّر العقد أبدًا."
+  frontend-lead: "قائد الواجهة الأمامية. في الميزات الكبيرة التي تشمل الطرفين، يحوّل عقد القائد الرئيسي إلى مهامّ للمنفّذين في الواجهة الأمامية، ولا يقرأ إلا كود العميل؛ لا يغيّر العقد أبدًا."
+  scout: "المستكشف. بحث للقراءة فقط في قواعد الكود والسجلات الكبيرة: يجد أين توجد الأشياء وكيف تترابط، ويجيب بأدلة ملف:سطر. لا يعدّل أبدًا."
+  runner: "المشغّل. يشغّل الأوامر الطويلة ويراقبها (مجموعات الاختبار، البناء، التكامل المستمر، النشر) ولا يبلّغ إلا بما يهم: نجاح أو فشل، وأسطر الفشل، والسبب المرجّح. لا يعدّل أبدًا."
+questions:
+  pm:
+    "Who are the users (primary, secondary), and what problem does the product solve for them?": "من المستخدمون (الأساسيون والثانويون)، وما المشكلة التي يحلها المنتج لهم؟"
+    "How do we describe the product (positioning)? Words to use, words to avoid?": "كيف نصف المنتج (التموضع)؟ كلمات نستعملها وكلمات نتجنبها؟"
+    "What is out of scope for now?": "ما الخارج عن النطاق حاليًا؟"
+    "Where does the roadmap live, and how do you want ideas brought to you (board only, or also a message)?": "أين تعيش خطة الطريق، وكيف تريد أن تصلك الأفكار (اللوحة فقط، أم رسالة أيضًا)؟"
+    "Languages and markets that specs must consider (e.g. RTL)?": "اللغات والأسواق التي يجب أن تراعيها المواصفات (مثل الكتابة من اليمين لليسار)؟"
+  lead:
+    "Stack and conventions to keep (languages, frameworks, style, folder layout)?": "التقنيات والأعراف التي يجب الحفاظ عليها (اللغات، الأطر، الأسلوب، ترتيب المجلدات)؟"
+    "How are things built and tested (commands per project)?": "كيف يُبنى المشروع ويُختبر (الأوامر لكل مشروع)؟"
+    "Areas that are always `lead-only` (e.g. auth, billing, migrations)?": "مناطق تبقى دائمًا للقائد وحده `lead-only` (مثل المصادقة، الفوترة، الترحيلات)؟"
+    "Branch and merge rules (feature branches, PRs, who merges to main)?": "قواعد الفروع والدمج (فروع الميزات، طلبات الدمج، من يدمج في main)؟"
+    "Dependencies policy (allowed to add? licence limits?)": "سياسة الاعتماديات (هل تُضاف؟ قيود الترخيص؟)"
+  reviewer:
+    "Review priorities, in order (e.g. correctness, security, data safety, accessibility, performance)?": "أولويات المراجعة بالترتيب (مثل الصحة، الأمن، سلامة البيانات، سهولة الوصول، الأداء)؟"
+    "House style rules beyond the linters?": "قواعد أسلوب خاصة بكم غير أدوات الفحص؟"
+    "Anything that is always a blocker for this product?": "ما الذي يمنع الدمج دائمًا في هذا المنتج؟"
+  qa:
+    "Which test suites exist and how are they run (local, CI)?": "ما مجموعات الاختبار الموجودة وكيف تُشغَّل (محليًا، في التكامل المستمر)؟"
+    "Environments: local, staging, preview, production — which may you use?": "البيئات: محلية، تجريبية، معاينة، إنتاج — أيها مسموح لك؟"
+    "What does \"done\" mean for a feature here (beyond the SPEC criteria)?": "ماذا تعني «منتهية» لميزة هنا (غير معايير المواصفات)؟"
+    "Devices, browsers and languages that must be checked (e.g. mobile, RTL)?": "الأجهزة والمتصفحات واللغات التي يجب فحصها (مثل الجوال، الكتابة من اليمين لليسار)؟"
+    "Where do qa's acceptance tests go, how is one test file run, and where may a test write data?": "أين توضع اختبارات القبول، وكيف يُشغَّل ملف اختبار واحد، وأين يجوز للاختبار أن يكتب بيانات؟"
+  devops:
+    "Where does each project run (hosts, providers), and how is it deployed (scripts, CI, manual)?": "أين يعمل كل مشروع (الخوادم، المزوّدون)، وكيف يُنشر (سكربتات، تكامل مستمر، يدويًا)؟"
+    "How do you reach production (SSH alias, credentials location — never the values)?": "كيف تصل إلى الإنتاج (اسم SSH، مكان بيانات الدخول — لا القيم نفسها أبدًا)؟"
+    "Release channels (npm, GitHub Packages, app stores, docker registry) and versioning rules?": "قنوات الإصدار (npm، GitHub Packages، متاجر التطبيقات، سجل docker) وقواعد ترقيم الإصدارات؟"
+    "Backups: what, where, how often, restore procedure?": "النسخ الاحتياطية: ماذا، وأين، وكم مرة، وطريقة الاستعادة؟"
+    "What may run without asking on production (read-only checks only, or more)?": "ما الذي يجوز تشغيله على الإنتاج دون سؤال (فحوص قراءة فقط، أم أكثر)؟"
+    "Health checks you want on a schedule?": "فحوص السلامة التي تريدها على جدول؟"
+  db-architect:
+    "Which database(s) and ORM/migration tool?": "أي قاعدة (قواعد) بيانات، وأي أداة ORM أو ترحيل؟"
+    "Where do schema docs live (default `docs/db/`)? Existing rules to keep?": "أين توجد وثائق المخطط (الافتراضي `docs/db/`)؟ قواعد قائمة يجب الحفاظ عليها؟"
+    "How are migrations applied in production (on boot, by script, manually)?": "كيف تُطبَّق الترحيلات في الإنتاج (عند التشغيل، بسكربت، يدويًا)؟"
+    "Backup and restore procedure, and who runs it before a deploy with a migration?": "طريقة النسخ الاحتياطي والاستعادة، ومن يشغّلها قبل نشر فيه ترحيل؟"
+    "Data that is customer-visible or regulated (must never be dropped or exposed)?": "بيانات يراها العملاء أو تخضع لتنظيم (لا تُحذف ولا تُكشف أبدًا)؟"
+  security:
+    "What data is sensitive (personal, payment, customer content) and where does it live?": "ما البيانات الحساسة (شخصية، دفع، محتوى العملاء) وأين توجد؟"
+    "Who are the users and tenants (single, multi-tenant)? Auth methods?": "من المستخدمون والمستأجرون (مستأجر واحد أم متعدد)؟ طرق المصادقة؟"
+    "Compliance needs (GDPR, local regulations)?": "متطلبات الامتثال (GDPR، الأنظمة المحلية)؟"
+    "Production hosts and endpoints you may check read-only?": "خوادم الإنتاج ونقاطه التي يجوز لك فحصها قراءةً فقط؟"
+    "What must never leave the machine (e.g. customer data in prompts)?": "ما الذي يجب ألا يغادر الجهاز أبدًا (مثل بيانات العملاء في المطالبات)؟"
+  designer:
+    "Where is the design system (tokens, components, design record)?": "أين نظام التصميم (المتغيرات، المكوّنات، سجل التصميم)؟"
+    "Brand: colours, fonts, logo usage, tone of voice?": "الهوية: الألوان، الخطوط، استعمال الشعار، نبرة الصوت؟"
+    "Languages and directions (RTL), accessibility level to meet?": "اللغات واتجاهات الكتابة (من اليمين لليسار)، ومستوى سهولة الوصول المطلوب؟"
+    "Devices and sizes that matter most?": "الأجهزة والمقاسات الأهم؟"
+    "A design process or skill to use?": "طريقة تصميم أو مهارة يجب استعمالها؟"
+  docs:
+    "Where do the docs live (folders, site), and how are they published?": "أين توجد الوثائق (مجلدات، موقع)، وكيف تُنشر؟"
+    "Audience and tone? Words to use and avoid?": "الجمهور والنبرة؟ كلمات نستعملها وكلمات نتجنبها؟"
+    "Languages?": "اللغات؟"
+    "Changelog and release-note format and location?": "شكل سجل التغييرات وملاحظات الإصدار ومكانهما؟"
+  growth:
+    "Who is the target audience, and what should they do first (sign up, install, try)?": "من الجمهور المستهدف، وما أول ما يجب أن يفعلوه (التسجيل، التثبيت، التجربة)؟"
+    "Positioning and words to use or avoid (if the pm's answers do not cover it)?": "التموضع وكلمات نستعملها أو نتجنبها (إن لم تغطّها إجابات مدير المنتج)؟"
+    "Analytics source and what you may read?": "مصدر التحليلات، وما المسموح لك بقراءته؟"
+    "Channels (site, social, communities) and how often?": "القنوات (الموقع، وسائل التواصل، المجتمعات) وكم مرة؟"
+    "Privacy rules for tracking?": "قواعد الخصوصية للتتبع؟"
+  media:
+    "Where do the videos and their sources live (a media repo, a folder)? Its guide, if any?": "أين توجد الفيديوهات ومصادرها (مستودع وسائط، مجلد)؟ ودليلها إن وُجد؟"
+    "People and names shown in videos (and their order of priority)? Anyone who must never appear?": "الأشخاص والأسماء الظاهرة في الفيديوهات (وترتيب أولويتهم)؟ ومن يجب ألا يظهر أبدًا؟"
+    "Voices per language (provider and voice), languages, and pace?": "الأصوات لكل لغة (المزوّد والصوت)، واللغات، وسرعة الإلقاء؟"
+    "Visual identity: design system, brand colours/fonts, intro and outro, captions style, aspect ratios?": "الهوية البصرية: نظام التصميم، ألوان الهوية وخطوطها، المقدمة والخاتمة، أسلوب الترجمة النصية، نسب العرض؟"
+    "Sound effects and music: which, and how loud?": "المؤثرات الصوتية والموسيقى: أيها، وبأي ارتفاع؟"
+    "Video kinds you want (tours, explainers, how-tos, social cuts, use cases) and where proposals go for approval?": "أنواع الفيديو التي تريدها (جولات، شروحات، طرق الاستعمال، مقاطع للتواصل، حالات استخدام)، وإلى أين تذهب الاقتراحات للموافقة؟"
+    "Where finished videos are published (local review pages, site, social) and what needs approval?": "أين تُنشر الفيديوهات الجاهزة (صفحات مراجعة محلية، الموقع، التواصل)، وما الذي يحتاج موافقة؟"
+  backend-lead:
+    "Which folders are the backend (API, jobs, shared server libraries)?": "ما المجلدات التي تمثّل الواجهة الخلفية (الواجهة البرمجية، المهامّ الخلفية، مكتبات الخادم المشتركة)؟"
+    "How is the API contract published to the frontend (OpenAPI/Swagger, a generated client, shared types)?": "كيف يُنشر عقد الواجهة البرمجية للواجهة الأمامية (OpenAPI/Swagger، عميل مولَّد، أنواع مشتركة)؟"
+    "Server conventions to keep (layers, validation, error shape, auth checks, logging)?": "أعراف الخادم التي يجب الحفاظ عليها (الطبقات، التحقق، شكل الأخطاء، فحوص المصادقة، السجلات)؟"
+    "Build and test commands for this side?": "أوامر البناء والاختبار لهذا الطرف؟"
+  frontend-lead:
+    "Which folders are the frontend (apps, shared UI, embeddable widgets)?": "ما المجلدات التي تمثّل الواجهة الأمامية (التطبيقات، الواجهة المشتركة، الأدوات القابلة للتضمين)؟"
+    "How does the frontend get the API contract (generated client, shared types) and how is it regenerated?": "كيف تحصل الواجهة الأمامية على عقد الواجهة البرمجية (عميل مولَّد، أنواع مشتركة)، وكيف يُعاد توليده؟"
+    "UI conventions to keep (design system, components, state library, i18n/RTL, accessibility)?": "أعراف الواجهة التي يجب الحفاظ عليها (نظام التصميم، المكوّنات، مكتبة الحالة، تعدد اللغات والكتابة من اليمين لليسار، سهولة الوصول)؟"
+    "Build and test commands for this side?": "أوامر البناء والاختبار لهذا الطرف؟"

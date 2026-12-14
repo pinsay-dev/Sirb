@@ -1,0 +1,18 @@
+/* The iso-glow vocabulary for the console's isometric figures (the live floor, views/floor.js). Ported from the
+   iso-glow skill; its palette tokens are mapped onto tokens.css, so the figure follows the theme and never carries a hue of its own.
+   One accent only, and only on what is live. Dark theme: live things glow. Light theme: same accent, no glow. */
+.iso {
+  --iso-deck: var(--surface-2);
+  --iso-line: color-mix(in oklch, var(--fg) 42%, var(--surface));
+  --iso-detail: color-mix(in oklch, var(--fg) 18%, var(--surface));
+  --iso-recess: var(--bg);
+  --iso-ink: var(--fg-muted);
+  --iso-ink-hi: var(--fg);
+  --iso-accent: var(--accent);
+  --iso-accent-hi: color-mix(in oklch, var(--accent) 55%, var(--fg));
+}
+.iso text { font-family: var(--mono); }
+
+/* Light theme: the same accent, but nothing radiates (no halo, no blur); a lit thing is a flat, bright accent. */
+:root[data-theme="light"] .iso [filter] { filter: none; }
+

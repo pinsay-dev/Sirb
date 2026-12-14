@@ -1,0 +1,19 @@
+# Role catalogue: wrapper descriptions and which roles are core. Bodies: <role>.md in this folder.
+core: [pm, lead, builder, reviewer, qa, devops]
+roles:
+  pm:           { tier: high,        description: "Product manager. Turns the CEO's ideas into SPECs with testable acceptance criteria; keeps PRODUCT.md and the roadmap; decides what and why, never how." }
+  lead:         { tier: high,        description: "Tech lead. Reads the code once, makes every design decision, writes PLAN.md and precise task files for builders, picks the tier per task, answers BLOCKED reports, merges." }
+  builder:      { tier: [low, mid], providers: [opencode, agy, claude], description: "Builder. Carries out exactly one task file from the lead, pastes proof, and stops with BLOCKED instead of guessing. Never designs or refactors." }
+  reviewer:     { tier: high, family: not-lead, description: "Reviewer from a different model family than the lead. Reviews each feature once, on its whole branch, and each fix after qa on its diff, against the plan and the SPEC; numbered findings with fixes." }
+  qa:           { tier: high,        description: "QA. Prepares while the feature is built (QA-PLAN.md and a test per SPEC acceptance criterion, Playwright, API or CLI, on its own branch), then at the hand-off adjusts them and has the runner run them, screenshots only where the look matters; triages failures (product/test/environment/flake), re-checks every bug it filed by re-running its test. Never edits product code." }
+  devops:       { tier: mid,         description: "DevOps. CI/CD, versions, changelogs, publishing, deploys with verification, infrastructure, backups and health checks. Production and publishing need the CEO." }
+  backend-lead: { tier: mid, prefer: [claude, glm], backup: [glm], description: "Backend sub-lead. On big full-stack features, turns the main lead's contract into backend builder tasks, reading only server code; never changes the contract." }
+  frontend-lead: { tier: mid, prefer: [claude, glm], backup: [glm], description: "Frontend sub-lead. On big full-stack features, turns the main lead's contract into frontend builder tasks, reading only client code; never changes the contract." }
+  db-architect: { tier: high,        description: "Database architect. Plan-only lead for the data layer: schema reviews, DB rules and execution docs precise enough for builders. Never touches a database." }
+  designer:     { tier: high,        description: "Designer. UI direction per feature and design-system consistency across surfaces; reviews built screens against the direction." }
+  media:        { tier: high,        description: "Media. Keeps the product's videos true to the product and proposes new ones; plans and delegates production in the agreed voices, names and style." }
+  docs:         { tier: mid,         description: "Docs. Keeps public docs, READMEs, changelogs and release notes true; drafts announcements for the CEO." }
+  security:     { tier: high,        description: "Security. Periodic and on-demand reviews of secrets, dependencies, auth, exposure; verified findings handed to the lead or devops." }
+  scout:        { tier: low, prefer: [glm, gemini], backup: [gemini], description: "Scout. Read-only search in big codebases and logs: finds where things are and how they connect, answers with file:line evidence. Never edits." }
+  runner:       { tier: low, prefer: [claude, glm], backup: [glm], description: "Runner. Runs and watches long commands (test suites, builds, CI runs, deploys) and reports only what matters: pass/fail, the failing lines, the likely cause. Never edits." }
+  growth:       { tier: mid,         description: "Growth. Landing copy, SEO and AI-search readiness, analytics insights turned into suggestions for the pm." }

@@ -1,0 +1,12 @@
+# Line endings (work/2026-11-22-company-windows): the same bytes on every checkout, whatever core.autocrlf says, so
+# fixtures, hashes and the kit's text files match on macOS, Linux and Windows. PowerShell and cmd scripts get CRLF.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+# the link installer is served as is to every OS and embeds the kit's modules byte for byte (scripts/make-link.py)
+link/install.ps1 text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.woff2 binary
+*.ttf binary

@@ -1,0 +1,26 @@
+Sirb (سِرْب)
+Copyright 2026 PinSay / Sirb Contributors
+
+This product includes software developed as part of Sirb (سِرْب),
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+------------------------------------------------------------------------
+Third-Party Components and Font Notices
+------------------------------------------------------------------------
+
+1. Noto Sans Arabic
+   Files: ui/assets/noto-sans-arabic/ (static 400/500/700 .woff2 font files)
+   Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+   Licensed under the SIL Open Font License, Version 1.1.
+   See ui/assets/noto-sans-arabic/OFL.txt for the full license text.
+
+2. Thmanyah Sans (Optional, Not Included)
+   Referenced in company/lib/fonts.py and ui/styles/tokens.css.
+   No Thmanyah Sans font files are included or redistributed in this
+   repository because its license forbids redistribution. Users who already
+   hold their own local copy may point `sirb fonts arabic <woff2-folder>`
+   at their local folder without copying files into the repository.
+
+3. PyYAML
+   Listed in requirements.txt (installed separately by the user, not vendored).
+   Licensed under the MIT License (https://github.com/yaml/pyyaml).

@@ -1,0 +1,57 @@
+# Questions `agency client add` asks the owner. Keys are the fields of CLIENT.md's front matter.
+# The AI (agency skill) reads `suggest` and proposes an answer from what it can see; the owner confirms, edits or skips.
+# A field already filled in a given CLIENT.md / answers file is not asked again. Skipped → Unanswered + board.
+- key: name
+  ask: 'What is the client (product) called, in one line what is it?'
+  suggest: 'PRODUCT.md / README title and first paragraph'
+- key: kind
+  ask: 'What do we have to work from — a built product, a PRD only, or an idea?'
+  suggest: '"product" if there is code, "prd" if only a requirements doc, else "idea"'
+- key: truth
+  ask: 'Where do the facts live (code folders, PRD, docs)? The code wins over everything else unless you say otherwise.'
+  suggest: 'the product repo''s source folders and PRODUCT.md; for a PRD, its path'
+- key: guides
+  ask: 'Does the media repo already have a guide the agency must follow (AGENTS.md, guidelines, runbook)?'
+  suggest: 'AGENTS.md, *GUIDELINES*.md, RUNBOOK.md found in the media repo'
+- key: audience
+  ask: 'Who watches these videos, and what tone and positioning must they keep?'
+  suggest: 'PRODUCT.md users/positioning; e.g. "developers — technical, direct"'
+- key: voice_languages
+  ask: 'Which languages do the voices (narration, captions) use? For each, the voice, dialect and pace; which one is the source?'
+  suggest: 'what the existing media uses; else the audience''s language with a free TTS voice; give one entry per language like {code, voice, dialect, pace, dir, source}'
+- key: visual_languages
+  ask: 'Which languages appear on screen (UI, titles, callouts)?'
+  suggest: 'the product UI''s language(s); technical audiences → the UI language even when voices differ'
+- key: visuals_per_language
+  ask: 'One build shared by all voice languages, or a localized build per visual language?'
+  suggest: 'shared when there is one visual language; localized when the visuals list more than one'
+- key: people
+  ask: 'Which names may appear on screen (in order of use), and who must never appear?'
+  suggest: 'names in existing media/seed data; otherwise the owner only'
+- key: brand
+  ask: 'Visual identity — design system/tokens, intro and outro, caption style, aspect ratios?'
+  suggest: 'the product''s design system files and existing intro/outro compositions; 1920x1080 + 9:16'
+- key: design
+  ask: 'Which design system and design skill should the designer follow (tokens, components, a skill like impeccable)?'
+  suggest: 'the product''s DESIGN.md / tokens CSS / design-system page, and a design skill found in its .claude/skills; else none'
+- key: images
+  ask: 'May the agency generate images (backgrounds, illustrations, thumbnails), and with which generator?'
+  suggest: 'gemini, for backgrounds, illustrations and thumbnails only; never UI, logos, text or people'
+- key: sound
+  ask: 'Sound effects and music — which, and how loud?'
+  suggest: 'what existing media uses; else synthesized effects only, no music'
+- key: kinds
+  ask: 'Which kinds of video do you want (tour, explainer, how-to, social cut, use case, …)?'
+  suggest: 'the kinds already in the media repo; for a new client a tour + 2-3 how-tos'
+- key: pipelines
+  ask: 'Which production pipelines does the client''s media repo have (motion framework, real-product recorder, …)?'
+  suggest: 'pipelines found in the media repo (package.json scripts, folders); else HyperFrames motion + Playwright recorder'
+- key: proposals
+  ask: 'Where do proposals for new videos go for your approval?'
+  suggest: 'a use-cases/stories file in the media repo, else the agency board'
+- key: inbox
+  ask: 'Where do briefs and hand-offs arrive?'
+  suggest: '<media repo>/handoffs/ (what a contracted company already uses)'
+- key: publishing
+  ask: 'Where do finished videos go, and what needs your approval?'
+  suggest: 'local review pages only; public uploads always need the owner'

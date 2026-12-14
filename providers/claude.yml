@@ -1,0 +1,31 @@
+name: claude                         # Claude Code
+enabled: true
+families: [claude]
+knowledge: <kit>/knowledge/delegation/claude.md
+# headless run: {model} = the family's `claude_cli` id; runs in {workdir}
+headless: 'cd {workdir} && claude -p --model {model} --permission-mode bypassPermissions{session} "$(cat {prompt_file})" < /dev/null'
+# resume (lead.md "Resume once"): a builder run gets a session id from `company run` ({session} above), and
+# `company run builder --resume` continues it once, within window_min of the run's end. Headless `claude -p` writes
+# 1-hour prompt caches (checked 2026-10-14, Claude Code 2.1.299: usage.cache_creation.ephemeral_1h_input_tokens > 0,
+# ephemeral_5m 0); 50 min leaves a margin. The session files stay in ~/.claude/projects (`company usage` reads them;
+# nothing is billed while they sit there); the record in company/.dispatch/sessions.json is spent by the one resume.
+# Windows (no shell, `company run` D4): the prompt goes on stdin; '{session}' = the resume words above
+windows:
+  argv: [claude, -p, --model, '{model}', --permission-mode, bypassPermissions, '{session}']
+  prompt: stdin
+resume:
+  new: ' --session-id {id}'
+  again: ' --resume {id}'
+  window_min: 50
+agents:
+  path: .claude/agents/{role}.md
+  native: claude-native.md.tmpl      # frontmatter model = the family's `claude` alias
+# The console (company/lib/detect.py, api.py): label, install link, sign-in check, API-key use.
+label: Claude Code
+links: { install: 'https://docs.anthropic.com/en/docs/claude-code/setup', signup: 'https://claude.ai/' }
+check:
+  bin: claude
+  version: [claude, --version]
+  signin: [claude, auth, status]
+  signed_in: '"loggedIn":\s*true'
+api_key: anthropic                 # providers/keys.yml id used when the CEO picks "API key" sign-in

@@ -1,0 +1,115 @@
+# Machine-readable model facts for `company seat`. Human explanations, sources and dates: models.md.
+# Keep both files in step: change them in the same commit. Never infer tiers from names or version numbers.
+# per family: the model each seat uses; `ids` = what each provider expects (frontmatter alias / CLI id).
+# `variants`: other models of the same seat, by name. A role takes one only with `variant: <name>` in the product's
+# company.yml (e.g. pm `variant: pro` → Gemini 4 Argon, whose agy quota is small); its first backup is then the
+# seat's own model, then the role's backup family (company/DESIGN.md §6 "Seat variants").
+families:
+  claude:
+    planning:  { id: claude-opus-5-5,           tier: high, ids: { claude: opus,   claude_cli: claude-opus-5-5,   agy_cli: claude-opus-5-5-medium } }
+    mid:       { id: claude-sonnet-5-5,         tier: mid,  ids: { claude: sonnet, claude_cli: claude-sonnet-5-5, agy_cli: claude-sonnet-5-5-medium } }
+    low:       { id: claude-haiku-5-5,          tier: low,  ids: { claude: haiku,  claude_cli: claude-haiku-5-5 } }
+  # 2026-12-03: agy no longer accepts gemini-3.8-flash-*; the base seats are Gemini 4 Neon
+  gemini:
+    planning:  { id: gemini-4-neon-high,        tier: high, ids: { agy: pro,   agy_cli: gemini-4-neon-high },
+                 variants: { pro:            { id: gemini-4-argon-high,          ids: { agy: pro,   agy_cli: gemini-4-argon-high } },
+                             hydrogen:       { id: gemini-4-hydrogen-high,       ids: { agy: flash, agy_cli: gemini-4-hydrogen-high } },
+                             hydrogen_xhigh: { id: gemini-4-hydrogen-xhigh,      ids: { agy: flash, agy_cli: gemini-4-hydrogen-xhigh } },
+                             orchestrator:   { id: gemini-pro-orchestrator-g1-pro, ids: { agy: pro, agy_cli: gemini-pro-orchestrator-g1-pro } },
+                             neon:           { id: gemini-4-neon-high,           ids: { agy: pro,   agy_cli: gemini-4-neon-high } },
+                             neon_xhigh:     { id: gemini-4-neon-xhigh,          ids: { agy: pro,   agy_cli: gemini-4-neon-xhigh } },
+                             orchestrator_neon: { id: gemini-pro-orchestrator-neon, ids: { agy: pro, agy_cli: gemini-pro-orchestrator-neon } } } }
+    mid:       { id: gemini-4-neon-medium,      tier: mid,  ids: { agy: pro,   agy_cli: gemini-4-neon-medium },
+                 variants: { pro:            { id: gemini-4-argon-medium,        ids: { agy: pro,   agy_cli: gemini-4-argon-medium } },
+                             hydrogen:       { id: gemini-4-hydrogen-medium,     ids: { agy: flash, agy_cli: gemini-4-hydrogen-medium } },
+                             neon:           { id: gemini-4-neon-medium,         ids: { agy: pro,   agy_cli: gemini-4-neon-medium } } } }
+    low:       { id: gemini-4-neon-low,         tier: low,  ids: { agy: pro,   agy_cli: gemini-4-neon-low },
+                 variants: { hydrogen:       { id: gemini-4-hydrogen-low,        ids: { agy: flash, agy_cli: gemini-4-hydrogen-low } },
+                             neon:           { id: gemini-4-neon-low,            ids: { agy: pro,   agy_cli: gemini-4-neon-low } } } }
+  glm:
+    planning:  { id: glm-5.4,                   tier: high, ids: { opencode: zai-coding-plan/glm-5.4,       opencode_cli: zai-coding-plan/glm-5.4 } }
+    mid:       { id: glm-5.4,                   tier: mid,  ids: { opencode: zai-coding-plan/glm-5.4,       opencode_cli: zai-coding-plan/glm-5.4 } }
+    low:       { id: glm-5.3-flash,             tier: low,  ids: { opencode: zai-coding-plan/glm-5.3-flash, opencode_cli: zai-coding-plan/glm-5.3-flash } }
+  gpt:
+    planning:  { id: gpt-6-luna,                tier: high, ids: { codex_cli: gpt-6-luna } }
+    mid:       { id: gpt-6-luna,                tier: mid,  ids: { codex_cli: gpt-6-luna } }
+    low:       { id: gpt-6-luna,                tier: low,  ids: { codex_cli: gpt-6-luna } }
+# agy can also route Claude Opus/Sonnet 5.5 (`agy_cli` ids; no Haiku there), but that route is OFF since 2026-10-08
+# (quota too small): providers/agy.yml `headless_families: []`. Effort medium = models.md's recommended default.
+# implementation preference for low/mid work when a role does not say (models.md "Implementation defaults")
+implementation_order: [glm, claude, gemini]
+# One family (models.md "One family"): when the lead's family is the only reachable one, a not-lead role (the reviewer)
+# runs on it too, on this variant of the family's seat when one is named here (another model for a second opinion),
+# else on the seat's own model. Families not listed have no second model at that seat.
+one_family_variant: { gemini: hydrogen }
+# The console's seat recommender (company/lib/recommend.py) reads only this file for names, tiers and order:
+# `planning_order` = families from strongest to weakest for high-tier planning seats (lead first, then the other
+# high roles); builders follow `implementation_order` above. Edit here when the model list changes; no code names models.
+recommend:
+  planning_order: [claude, gpt, gemini, glm]
+
+# Plan quotas per family (`company usage`; nightly job: lib/usage.py). Usage is counted in API-dollar equivalents
+# (`prices` below; cache writes 1.25x input, cache reads 0.1x input), so models of one family weigh as their prices do.
+# `budget` = usage at which the plan's weekly limit was hit, calibrated from real limit messages in the logs (the
+# nightly job adds new hits to $COMPANY_STATE_DIR/usage/state.json and uses the median of the last three).
+# `resets`: weekday HH:MM in `tz`; null = unknown, a rolling 7-day window is used until a weekly-limit message shows it.
+# `switch_at`: share of the budget at which the nightly job marks the family down (backups take over), only when the
+# reset is more than `min_hours_left` hours away; it marks it up again after the reset. Manual `company down` is never
+# touched. `short_window`: the plan's shorter limit; `company run` already falls back on its 429s.
+# `models`: only these models (ids or id prefixes) count toward the weekly budget, and the switch marks them down
+# (`company down <model> --model`) instead of the family, so the family's other seats stay on.
+quotas:
+  claude:
+    plan: Team
+    resets: Mon 19:00              # "hit your weekly limit · resets 7pm (Asia/Riyadh)", Mon 2026-09-28
+    tz: Asia/Riyadh
+    budget: 1950                   # usage in the week to the 2026-09-28 13:37 hit ($1,964 equiv)
+    switch_at: 0.90
+    min_hours_left: 24
+    short_window: 5h session limit
+  glm:
+    plan: Lite
+    resets: null                   # no weekly-limit message yet; 5h limit hit 5 times 2026-09-11..10-11
+    tz: Asia/Riyadh
+    budget: null
+    switch_at: 0.90
+    min_hours_left: 24
+    short_window: 5h
+  gpt:
+    plan: ChatGPT Plus (through Codex CLI)   # CEO subscribed 2026-11-05
+    resets: null
+    tz: Asia/Riyadh
+    budget: null
+    switch_at: 0.90
+    min_hours_left: 24
+    short_window: 5h
+  gemini:
+    plan: Google AI Pro (through agy)
+    models: [gemini-4-argon]       # CEO 2026-10-29: only Argon reaches agy's weekly limit; Flash seats stay on
+    resets: Wed 11:27              # agy "Models & Quota", Mon 2026-10-12 15:58: 3.04% left, refreshes in 43h29m
+    tz: Asia/Riyadh
+    budget: 53                     # $52 used since Wed 07 Oct 11:27 = 96.96% of the week (5h limit: 100% left)
+    switch_at: 0.90
+    min_hours_left: 24
+    short_window: null
+# agy's own Claude/GPT group (Opus, Sonnet, GPT-OSS; route off, providers/agy.yml) has a separate weekly limit: 0% left
+# on 2026-10-12 15:58, refreshes Wed 14 Oct ~15:00. Record new readings with `company usage reading <family> ...`.
+# $ per 1M tokens [input, output]; the longest matching prefix of the model id wins. Gemini: assumed (agy logs carry
+# no model id or price); calibration absorbs the error, only the relative weight inside a family matters.
+prices:
+  claude-fable: [10, 50]
+  claude-opus-5-5: [4, 20]
+  claude-opus: [5, 25]
+  claude-sonnet: [2, 10]
+  claude-haiku-5-5: [0.1, 0.5]
+  claude-haiku: [1, 5]
+  glm-5.3-flash: [0.15, 0.5]
+  glm-5.3: [1.4, 4.4]
+  glm-5.4: [1.4, 4.4]             # 2026-12-03: assumed as glm-5.3 until its price is checked
+  glm: [1.0, 3.2]
+  gemini-4-argon: [2, 10]         # introductory through 2026-11-30 ($4 / $20 standard); models.md
+  gemini-4-hydrogen: [1.5, 7.5]   # $1.50 / $7.50 flat across 1M context; models.md
+  gemini-4-neon: [3, 15]          # launched 2026-11-18, $3 / $15 (cached input $0.15); models.md
+  gemini-pro-orchestrator-neon: [3, 15] # Orchestrator (Neon): Neon routing; priced as Neon (assumed)
+  gemini-pro-orchestrator: [2, 10] # multi-model routing (Argon reasoning + Hydrogen execution)
+  gemini: [0.3, 2.5]

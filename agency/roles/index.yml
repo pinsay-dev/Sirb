@@ -1,0 +1,17 @@
+# Agency role catalogue: wrapper descriptions, core roles, and which optional roles a core role covers until hired.
+core: [producer, creative-director, fact-checker, motion-builder, audio, qc]
+roles:
+  producer:          { tier: high, description: "Agency producer. Turns a brief into a production plan and task files, picks the pipeline, runs the team, keeps the board and the owner's approvals. Is the contracted media seat for client companies." }
+  creative-director: { tier: high, covers: [writer, localizer], description: "Creative director. Concepts, storyboards, hooks and new-video proposals true to each client's positioning; writes scripts until a writer is hired." }
+  fact-checker:      { tier: high, family: not-lead, description: "Fact-checker from a different model family than the producer. Checks every claim in scripts and cuts against the client's code or PRD, as claim → source:line." }
+  motion-builder:    { tier: [low, mid], covers: [recorder, static-designer], description: "Motion builder. Carries out one composition or recording task from the producer, pastes proof, stops with BLOCKED instead of guessing." }
+  audio:             { tier: mid, description: "Audio. Voice-overs per voice language, pronunciation files, speech-to-text checks, sound levels and sync." }
+  qc:                { tier: high, family: not-lead, covers: [publisher], description: "QC from a different model family than the producer. Checks every render frame by frame in every language against the brief and the client's rules; edits nothing." }
+  writer:            { tier: high, description: "Writer. Narration scripts, captions and on-screen copy in the source voice language, from the approved storyboard." }
+  localizer:         { tier: high, description: "Localizer. Adapts the source script to each other voice and visual language in the client's dialect and terms." }
+  recorder:          { tier: mid, description: "Recorder. Scripts and runs recordings of the real product (browser automation) for the producer's tasks." }
+  publisher:         { tier: mid, description: "Publisher. Final renders and encodes, aspect-ratio cuts, thumbnails, commits and the review pages; public uploads only with the owner." }
+  brand-designer:    { tier: high, description: "Brand designer. Builds a new client's media brand kit: tokens, intro and outro, logo motion, caption style." }
+  social:            { tier: mid, description: "Social. Post copy, platform cuts and a publishing calendar per client; drafts only, the owner publishes or approves." }
+  static-designer:   { tier: mid, description: "Static designer. Thumbnails, posters, OG images, banners and scene illustrations in the client's brand; HTML for text and UI, `agency image` for illustration layers only." }
+  designer:          { tier: high, description: "Designer. Layout, type, colour, motion feel and UX clarity of every scene in the client's design system (and its design skill); writes DESIGN.md before build and reviews frames after." }

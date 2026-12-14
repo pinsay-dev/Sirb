@@ -1,0 +1,23 @@
+# Company configuration for this product. Roles ask for tiers, never tools or model ids:
+# `company seat <role>` resolves them from <kit>/rules/models.md and <kit>/providers/.
+product: <name>
+started: <yyyy-mm-dd>
+lead_family: <claude|gemini|glm|…>       # high-tier roles use it; the reviewer resolves to another family
+roles:
+  pm:       { tier: high }
+  lead:     { tier: high }
+  builder:  { tier: [low, mid] }          # the lead picks low or mid per task
+  reviewer: { tier: high, family: not-lead }
+  qa:       { tier: high }
+  devops:   { tier: mid }
+providers: [claude, agy, opencode]        # enabled for this product, in preference order (subset of <kit>/providers)
+specialists: []                           # the product's own agents
+schedules: {}                             # e.g. qa: nightly
+limits: {}                                # tightenings only; COMPANY.md limits always apply
+# dispatcher:                             # state: v2 only; starts the next run by itself (COMPANY.md § How work flows)
+#   mode: off                             # off | on | pause: the CEO's switch (console Command center, `company dispatch on`)
+#   max_runs: 3                           # open runs at once, all roles (1–20)
+#   max_per_family: 2                     # open runs at once on one seat family (1–20)
+#   quota_stop: 90                        # start nothing on a family at or above this % of its quota (1–100)
+#   daily_cap: 40                         # dispatched runs a day (0–500)
+#   never: []                             # roles it never starts

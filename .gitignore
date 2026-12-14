@@ -1,0 +1,16 @@
+# secrets
+.env
+.env.*
+*.pem
+*.key
+client_secret_*.json
+credentials*.json
+*.token
+# deps / build
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+# logs
+*.log
+logs/

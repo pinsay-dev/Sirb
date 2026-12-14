@@ -1,0 +1,63 @@
+# The kit's tests on Windows (without WSL) and macOS (work/2026-11-22-company-windows). No secrets, no real model
+# run: the smokes use fake AI CLIs. Approved by the CEO 2026-11-22 (Actions minutes).
+name: tests
+on:
+  push:
+    branches: [main, 'task/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      PYTHONUTF8: "1"
+      CI: "1"
+      COMPANY_PROGRESS_OPEN: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - name: PyYAML
+        run: python -m pip install -r requirements.txt
+      - name: git identity
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          git config --global init.defaultBranch main
+      - name: unit tests
+        working-directory: company/tests
+        timeout-minutes: 30
+        # verbose; each failure's traceback printed when it happens; every thread's stack after 25 min
+        run: python ci_unit.py 1500
+      - name: console tests alone (diagnostic)
+        if: success() || failure()
+        working-directory: company/tests
+        timeout-minutes: 6
+        run: python ci_unit.py 300 test_progress_serve test_qa_dispatcher_serve test_qa_windows.AC4Console
+      - name: console start (diagnostic)
+        if: success() || failure()
+        working-directory: company/tests
+        timeout-minutes: 2
+        run: python diag_serve.py
+      - name: smoke (macOS)
+        if: (success() || failure()) && runner.os == 'macOS'
+        timeout-minutes: 30  # smoke.sh runs the whole suite again
+        run: scripts/smoke.sh
+      - name: smoke (Windows)
+        if: (success() || failure()) && runner.os == 'Windows'
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/smoke.ps1

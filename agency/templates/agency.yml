@@ -1,0 +1,8 @@
+# Agency configuration (see <kit>/agency/SPEC.md). Roles ask for tiers; `agency seat <role>` resolves them from
+# <kit>/rules/models.yml and <kit>/providers/ exactly like the company.
+name: Agency
+started:
+lead_family: claude
+providers: [claude, agy, opencode]
+roles: {}
+limits: {}

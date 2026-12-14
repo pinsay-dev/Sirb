@@ -1,0 +1,44 @@
+name: opencode                       # OpenCode (GLM via zai-coding-plan)
+enabled: true
+families: [glm]
+knowledge: <kit>/knowledge/delegation/glm.md
+headless: 'opencode run -m {model} --dir {workdir} --dangerously-skip-permissions{session} "$(cat {prompt_file})" < /dev/null'
+# resume (lead.md "Resume once"), for GLM builders: opencode names a session only when it creates it, so a
+# builder run starts with a unique title (`new`) and `company run` reads its id back afterwards (`read_back`, the
+# session whose title is that tag). Checked 2026-10-14 on opencode 1.18.35: `run --title` is stored as given (auto
+# titles skip a non-default title); `session list` lists only the cwd's project, hence the cd (~0.4 s); `run -s <id>`
+# continues that same session (no fork) or exits "Session not found".
+# window_min: GLM prompt caches are implicit, with no published lifetime. Measured 2026-10-14 in opencode's DB
+# (assistant turns since 2026-08: share of the prompt read from cache after an idle gap): GLM (zai-coding-plan) kept
+# most of it after 1-7 min in 31 of 41 turns, after 8-28 min in 10 of 21, after 30 min or more in 0 of 13.
+# 5 min stays inside the reliable part. No paid cache or state is kept; the
+# sessions stay in opencode's DB like every other run.
+# Windows (no shell, `company run` D4): one line asks it to read the prompt file (opencode.cmd cannot take a
+# multi-line argument); read_back runs in the workdir
+windows:
+  argv: [opencode, run, -m, '{model}', --dir, '{workdir}', --dangerously-skip-permissions, '{session}']
+  prompt: file
+  read_back: [opencode, session, list, --format, json, -n, '20']
+resume:
+  new: ' --title {id}'
+  again: ' -s {id}'
+  read_back: 'cd {workdir} && opencode session list --format json -n 20'
+  window_min: 5
+agents:
+  path: .opencode/agents/{role}.md
+  native: opencode-native.md.tmpl    # mode must stay `subagent`, or opencode ignores the model (issue #50925)
+# The console (company/lib/detect.py, api.py): label, install link, sign-in check, API-key use.
+label: OpenCode
+links: { install: 'https://opencode.ai/', signup: 'https://z.ai/subscribe' }
+check:
+  bin: opencode
+  version: [opencode, --version]
+  signin: [opencode, auth, list]
+  signed_in: '(?i)\b(api|oauth)\b'
+api_key: zhipu
+# What it offers today (lib/catalog.py, the console's Find models): `opencode models` prints `<group>/<model>` for
+# every group it knows; only the groups `opencode auth list` shows as signed in are kept.
+models:
+  list: [opencode, models]
+  pattern: '^(?P<cli>(?P<group>[\w.-]+)/(?P<id>\S+))$'
+  groups_from: [opencode, auth, list]

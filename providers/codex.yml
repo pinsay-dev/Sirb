@@ -1,0 +1,21 @@
+name: codex                          # OpenAI Codex CLI (ChatGPT Plus sign-in; CEO subscribed 2026-11-05)
+enabled: true
+families: [gpt]
+knowledge: <kit>/knowledge/delegation/codex.md
+# Headless only (no per-project agent files). Plus usage needs `codex login` with the ChatGPT account (not an API key).
+# workspace-write sandbox: Codex reads the code, runs read-only checks and writes its report inside {workdir} only
+# (no writes outside it, no network) — enough for the reviewer seat (CEO 2026-11-05). Effort high on every seat.
+headless: 'codex exec -m {model} -C {workdir} --skip-git-repo-check --sandbox workspace-write -c model_reasoning_effort=high "$(cat {prompt_file})" < /dev/null'
+# The console (company/lib/detect.py, api.py): label, install link, sign-in check, API-key use.
+# Windows (no shell, `company run` D4): `-` reads the prompt from stdin
+windows:
+  argv: [codex, exec, -m, '{model}', -C, '{workdir}', --skip-git-repo-check, --sandbox, workspace-write, -c, model_reasoning_effort=high, '-']
+  prompt: stdin
+label: OpenAI Codex CLI
+links: { install: 'https://github.com/openai/codex', signup: 'https://chatgpt.com/' }
+check:
+  bin: codex
+  version: [codex, --version]
+  signin: [codex, login, status]
+  signed_in: 'Logged in'
+api_key: openai

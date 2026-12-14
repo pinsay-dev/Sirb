@@ -1,0 +1,277 @@
+/* The live floor (ui/views/floor.js): hologram projectors, the inline section and the full view. Colours only through
+   tokens and the iso-glow vocabulary in iso.css (one accent, only on what is live; light theme: no glow). Logical
+   properties only (RTL); the drawing itself never mirrors. */
+.slot { display: contents; }
+.floor { display: grid; gap: var(--s3); }
+
+/* ---- the inline section ---- */
+.floor__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.floor__open { margin-inline-start: auto; }
+.floor__how { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.floor__how[hidden] { display: none; }
+.floor__flow { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--fg-muted); }
+.floor__steps { display: inline-flex; align-items: center; gap: var(--s2); }
+.floor__play { min-inline-size: 76px; justify-content: center; }
+.floor__prev .icon { transform: scaleX(-1); }
+[dir="rtl"] .floor__prev .icon { transform: none; }
+.floor__count { font-size: var(--t-sm); color: var(--fg-muted); min-inline-size: 9ch; }
+.floor--inline .floor__stage {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3);
+  overflow: hidden;
+}
+.floor--inline .floor__svg { display: block; inline-size: 100%; block-size: auto; max-block-size: min(78vh, 900px); margin-inline: auto; }
+.floor__stage { position: relative; }
+.floor__stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.floor__foot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3) var(--s4); align-items: start; min-block-size: 3rem; }
+.floor__lines { display: grid; gap: var(--s1); min-inline-size: 0; }
+.floor__caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); max-inline-size: 90ch; color: var(--fg-muted); }
+.floor__caption-title { color: var(--fg); font-weight: var(--w-bold); }
+.floor__info {
+  inline-size: min(360px, 100%); display: grid; gap: var(--s2);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4);
+  font-size: var(--t-sm);
+}
+.floor__info[hidden] { display: none; }
+.floor__info-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.floor__info p { color: var(--fg-muted); }
+.floor__info-cards { display: grid; gap: var(--s2); }
+.floor__asks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.floor__asks li { display: grid; gap: 2px; padding-block-start: var(--s2); border-block-start: 1px solid var(--line); }
+.floor__ask-from { font-size: var(--t-xs); color: var(--fg-muted); }
+.floor__ask-act { display: flex; flex-wrap: wrap; gap: var(--s2); margin-block-start: var(--s1); }
+.floor__all { justify-self: start; }
+.floor__asks-panel { display: grid; align-content: start; gap: var(--s2); min-block-size: 0; overflow-y: auto; font-size: var(--t-sm); }
+.floor__asks-lead { margin: 0; color: var(--fg-muted); }
+.floor__meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2) var(--s4); font-size: var(--t-xs); color: var(--fg-muted); }
+.floor__credit { color: var(--fg-muted); text-decoration: none; }
+.floor__credit:hover { color: var(--fg); text-decoration: underline; }
+@media (max-width: 1100px) { .floor__foot { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- the full view: a fixed layer over the console; nothing scrolls ---- */
+html.is-floor-full, html.is-floor-full body { overflow: hidden; }
+.floor--full {
+  position: fixed; inset: 0; z-index: 50; background: var(--bg); gap: 0;
+  grid-template-rows: auto auto minmax(0, 1fr) auto; overflow: hidden;
+}
+.floor__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s5); border-block-end: 1px solid var(--line); }
+.floor__title { font-size: var(--t-md); font-weight: var(--w-bold); margin: 0; }
+.floor__product { color: var(--fg-muted); font-weight: var(--w-medium); margin-inline-start: var(--s2); }
+.floor__live { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--t-xs); color: var(--fg-muted); }
+.floor__dot { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--fg-muted); }
+.floor__live.is-live .floor__dot { background: var(--ok); }
+.floor__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-inline-start: auto; }
+.floor__pick { max-inline-size: 280px; }
+.floor__main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 0 var(--dock-w, 0); min-block-size: 0; transition: grid-template-columns 0.35s var(--ease); }
+.floor__main.is-open { grid-template-columns: minmax(0, 1fr) 360px var(--dock-w, 0); }
+.floor__main.has-dock { --dock-w: 380px; }
+.floor__main > .floor__stage { grid-column: 1; }
+.floor__main > .floor__panel { grid-column: 2; }
+.floor__main > .floor__dock { grid-column: 3; }
+.floor__strip { margin: 0; padding: var(--s2) var(--s5); font-size: var(--t-md); color: var(--fg); border-block-end: 1px solid var(--line); }
+.floor__dock { min-block-size: 0; min-inline-size: 0; overflow-y: auto; padding: var(--s3); border-inline-start: 1px solid var(--line); background: var(--surface); }
+.floor__dock[hidden] { display: none; }
+.floor__dock-h { font-size: var(--t-xs); font-weight: var(--w-bold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); margin: 0 0 var(--s3); }
+:root[lang="ar"] .floor__dock-h { letter-spacing: 0; }
+.fgroup { display: grid; gap: var(--s1); flex: none; }
+.fgroup[hidden] { display: none; }
+.fgroup [id^="fsub-"] { padding-inline: var(--s2); font-size: var(--t-sm); }
+/* the panel is narrow: each sub-task reads id and state, then its title on the full width, then who */
+.fgroup .subtasks__row { grid-template-columns: minmax(0, 1fr) auto; justify-items: start; }
+.fgroup .subtasks__title { grid-column: 1 / -1; }
+@media (max-width: 1100px) {
+  .floor__main.has-dock { --dock-w: 0; }
+  .floor__main > .floor__dock { grid-column: 1 / -1; position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: min(380px, 100%); z-index: 3; background: var(--surface); border-inline-start: 1px solid var(--line); }
+}
+.floor--full .floor__stage {
+  min-block-size: 0; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 55%, color-mix(in oklch, var(--accent) 6%, var(--bg)) 0%, var(--bg) 68%);
+}
+.floor--full .floor__svg { display: block; inline-size: 100%; block-size: 100%; }
+.floor__panel {
+  display: flex; flex-direction: column; min-block-size: 0; overflow: hidden;
+  border-inline-start: 1px solid var(--line); background: var(--surface);
+}
+.floor__panel[hidden] { display: none; }
+.floor__panel-h { font-size: var(--t-xs); font-weight: var(--w-bold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-muted); margin: var(--s4) var(--s4) var(--s2); white-space: nowrap; }
+:root[lang="ar"] .floor__panel-h { letter-spacing: 0; }
+.floor__note { margin: 0 var(--s4) var(--s2); font-size: var(--t-xs); color: var(--fg-muted); }
+.floor__note[hidden] { display: none; }
+.floor__cards { position: relative; flex: 1; min-block-size: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s2); padding: 0 var(--s3) var(--s3); }
+.floor__cards.is-scroll { overflow-y: auto; overscroll-behavior: contain; }
+.floor__more { margin: 0 var(--s4) var(--s3); font-size: var(--t-xs); color: var(--fg-muted); }
+.floor__more[hidden] { display: none; }
+.floor__empty { color: var(--fg-muted); font-size: var(--t-sm); padding: var(--s2); }
+.floor__bottom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); padding: var(--s3) var(--s5); border-block-start: 1px solid var(--line); min-block-size: 48px; }
+.floor--full .floor__caption { flex: 1 1 40ch; min-inline-size: 0; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.floor--full .floor__keys { font-size: var(--t-xs); color: var(--fg-muted); }
+
+/* ---- task cards ---- */
+.fcard {
+  display: grid; gap: var(--s1); flex: none; padding: var(--s2) var(--s3);
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md);
+  color: inherit; text-decoration: none; cursor: pointer; font-size: var(--t-sm);
+  transition: border-color 0.3s, box-shadow 0.3s, opacity 0.3s;
+}
+.fcard[hidden] { display: none; }
+.fcard:hover { border-color: color-mix(in oklch, var(--fg) 30%, var(--line)); }
+.fcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fcard.is-hot { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 35%, transparent); }
+.fcard.is-dim { opacity: 0.45; }
+.fcard__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); color: var(--fg-muted); font-size: var(--t-xs); }
+.fcard__who { background: var(--accent-soft); color: var(--accent-ink); border-radius: var(--r-sm); padding: 1px var(--s2); }
+.fcard__st { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--s1); }
+.fcard__dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--ok); }
+.fcard__st--quiet { color: var(--warn-ink); }
+.fcard__st--quiet .fcard__dot { background: var(--warn); }
+.fcard__st--lost { color: var(--danger-ink); }
+.fcard__st--lost .fcard__dot { background: var(--danger); }
+.fcard__title { font-weight: var(--w-bold); color: var(--fg); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.fcard__brief { display: block; color: var(--fg-muted); font-size: var(--t-xs); overflow-wrap: anywhere; } /* a crew run: its agency brief */
+.fcard__bar { display: block; block-size: 3px; border-radius: 2px; background: var(--line); margin-block-start: var(--s1); }
+.fcard__fill { display: block; block-size: 100%; border-radius: inherit; background: var(--accent); }
+.fcard__loading { color: var(--fg-muted); font-size: var(--t-xs); }
+.fcard__trail { display: grid; gap: var(--s1); margin-block-start: var(--s2); }
+.fcard__trail-h { font-size: var(--t-xs); font-weight: var(--w-bold); color: var(--fg-muted); }
+.ftrail { display: flex; flex-wrap: wrap; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
+.fstep { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 1px var(--s2); font-size: var(--t-xs); color: var(--fg); }
+.fstep + .fstep::before { content: "→"; color: var(--fg-muted); margin-inline-end: var(--s1); }
+[dir="rtl"] .fstep + .fstep::before { content: "←"; }
+.fstep--more, .fstep--next { color: var(--fg-muted); }
+.fstep--now { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: var(--w-bold); }
+
+/* ---- the drawing ---- */
+.floor .holo-agent { cursor: pointer; outline: none; opacity: 0.42; transition: opacity 0.5s; }
+.floor .holo-agent.is-on { opacity: 1; }
+.floor .holo-agent.is-vacant { opacity: 0.25; }
+.floor .holo-agent.is-dim { opacity: 0.18; }
+.floor .holo-agent.is-on.is-dim { opacity: 0.5; }
+.floor .holo-pad { fill: var(--iso-deck); stroke: var(--iso-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.floor .holo-pad-side { fill: var(--iso-recess); stroke: var(--iso-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.floor .holo-core { fill: none; stroke: var(--iso-detail); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.floor .holo-agent.is-vacant .holo-pad { stroke-dasharray: 4 3; }
+.floor .holo-agent.is-on .holo-pad, .floor .holo-agent.is-on .holo-pad-side { stroke: var(--iso-accent); }
+.floor .holo-agent.is-on .holo-core { fill: var(--iso-accent-hi); stroke: none; opacity: 0.55; filter: url(#iso-soft); }
+.floor .holo-agent:focus-visible .holo-pad { stroke: var(--iso-ink-hi); stroke-width: 2.5; }
+.floor .holo-halo { fill: var(--iso-accent); opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+.floor .holo-agent.is-on .holo-halo { opacity: 0.2; }
+.floor .holo-agent.is-on.is-spot .holo-halo { opacity: 0.45; }
+.floor .holo-agent.is-needs .holo-pad, .floor .holo-agent.is-needs .holo-pad-side { stroke: var(--warn); }
+.floor .holo-agent.is-needs .holo-halo { fill: var(--warn); opacity: 0.3; animation: holo-needs 2.6s ease-in-out infinite; }
+@keyframes holo-needs { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.4; } }
+.floor .holo-cone { fill: url(#floor-cone); opacity: 0.7; pointer-events: none; transition: opacity 0.5s; }
+.floor .holo-stop { stop-color: var(--iso-accent); stop-opacity: 0.5; }
+.floor .holo-stop--end { stop-opacity: 0; }
+.floor .holo-sym { fill: none; stroke: var(--iso-detail); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.floor .holo-agent.is-on .holo-sym { stroke: var(--iso-ink-hi); stroke-width: 1.7; filter: url(#iso-soft); }
+.floor .holo-agent.is-on .holo-sym .fillme { fill: var(--iso-accent-hi); fill-opacity: 0.3; }
+.floor .holo-turn { transform-box: fill-box; transform-origin: center; }
+.floor .holo-agent.is-on:not([data-agent="ceo"]) .holo-turn { animation: holo-sway 4.5s ease-in-out infinite; }
+@keyframes holo-sway { 0%, 100% { transform: scaleX(1) translateY(0); } 50% { transform: scaleX(0.72) translateY(-3px); } }
+.floor svg [hidden] { display: none; }
+.floor .holo-ring { fill: none; stroke: var(--iso-accent-hi); stroke-width: 1.6; filter: url(#iso-soft); cursor: pointer; }
+.floor .holo-ring.is-quiet { stroke: var(--warn); animation: holo-flicker 1.4s ease-in-out infinite; }
+.floor .holo-ring.is-lost { stroke: var(--danger); }
+.floor .holo-ring.is-followed { stroke: var(--fg); stroke-width: 3.2; }
+@keyframes holo-flicker { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.floor .holo-more { fill: var(--iso-accent-hi); font-family: var(--font); font-size: 12px; font-weight: 700; }
+.floor .holo-name { fill: var(--iso-ink); font-family: var(--font); font-size: 12px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; }
+:root[lang="ar"] .floor .holo-name { letter-spacing: 0; text-transform: none; font-size: 13px; }
+/* Every name reads at one size on screen whatever the agent's scale (k 1, 0.78, 0.66): 13 units, about 9 px in the
+   900 px inline floor (was 5.6 px for the agency crew) and 16 px in the 1920 px full view. */
+.floor .holo-agent--agent .holo-name, :root[lang="ar"] .floor .holo-agent--agent .holo-name { font-size: 13px; }
+.floor .holo-agent--small .holo-name, :root[lang="ar"] .floor .holo-agent--small .holo-name { font-size: 17px; letter-spacing: 0.04em; }
+.floor .holo-agent--crew .holo-name, :root[lang="ar"] .floor .holo-agent--crew .holo-name { font-size: 20px; letter-spacing: 0; }
+:root[lang="ar"] .floor .holo-agent--small .holo-name { letter-spacing: 0; }
+.floor .holo-agent.is-on .holo-name { fill: var(--iso-accent-hi); }
+.floor .holo-count { fill: var(--iso-accent-hi); }
+.floor .holo-zone { fill: none; stroke: var(--iso-detail); stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.floor .holo-zone-tag { fill: var(--iso-ink); font-family: var(--font); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+:root[lang="ar"] .floor .holo-zone-tag { letter-spacing: 0; text-transform: none; }
+.floor .holo-links { pointer-events: none; } /* lines only: a line over a pad never takes its click */
+.floor .holo-link { fill: none; stroke: var(--iso-accent); stroke-width: 1.4; stroke-opacity: 0.55; vector-effect: non-scaling-stroke; filter: url(#iso-soft); }
+.floor .holo-flow { fill: none; stroke: var(--iso-accent-hi); stroke-width: 1.6; stroke-dasharray: 3 16; stroke-linecap: round; opacity: 0.8; animation: holo-flow 1.6s linear infinite; }
+@keyframes holo-flow { to { stroke-dashoffset: -19; } }
+.floor [data-link].is-dim { opacity: 0.12; }
+.floor .holo-arc { transition: opacity 0.8s; }
+.floor .holo-arc.is-fading { opacity: 0; }
+.floor .holo-arc__under { fill: none; stroke: var(--iso-accent); stroke-width: 6; opacity: 0.18; }
+.floor .holo-arc__line { fill: none; stroke: var(--iso-accent-hi); stroke-width: 1.6; stroke-linecap: round; filter: url(#iso-soft); }
+.floor .holo-spark { fill: var(--fg); filter: url(#iso-glow); }
+
+/* Light theme: the same accent, nothing radiates: no halo, no blur, cones at half strength, a flat accent. */
+:root[data-theme="light"] .floor .holo-halo { display: none; }
+:root[data-theme="light"] .floor .holo-cone { opacity: 0.35; }
+:root[data-theme="light"] .floor .holo-agent.is-on .holo-core,
+:root[data-theme="light"] .floor .holo-agent.is-on .holo-sym,
+:root[data-theme="light"] .floor .holo-ring,
+:root[data-theme="light"] .floor .holo-link,
+:root[data-theme="light"] .floor .holo-arc__line,
+:root[data-theme="light"] .floor .holo-spark { filter: none; }
+:root[data-theme="light"] .floor .holo-arc__under { display: none; }
+:root[data-theme="light"] .floor .holo-ring { stroke: var(--iso-accent); }
+:root[data-theme="light"] .floor .holo-ring.is-quiet { stroke: var(--warn); }
+:root[data-theme="light"] .floor .holo-ring.is-lost { stroke: var(--danger); }
+:root[data-theme="light"] .floor .holo-ring.is-followed { stroke: var(--fg); }
+:root[data-theme="light"] .floor .holo-agent.is-on .holo-name, :root[data-theme="light"] .floor .holo-count,
+:root[data-theme="light"] .floor .holo-more { fill: var(--accent-ink); }
+
+/* A dark agent's cone keeps its shape and fades out (a talk's ends go dark with their arc). */
+:root .floor .holo-agent:not(.is-on) .holo-cone { opacity: 0; }
+
+/* ---- talk toasts (work folder 2026-11-23-company-floor-talk): who → who and the item, at the stage's bottom start,
+   above the bar; 6 s, held while hovered or focused, at most 3; live while shown, so the dark theme lets it glow.
+   QA-BUG-01: the drawing keeps out of this corner (floor.js fitRoom, talk.js toastRoom), sized by the region's
+   max-block-size: 3 toasts of the tallest kind (a two-line title). The empty region stays laid out so it can be
+   measured; it takes no clicks. */
+.floor__toasts {
+  --ftoast-h: calc(2 * var(--s2) + 2px + 18px + 2px + 2 * 1.35 * var(--t-sm));
+  position: absolute; inset-block-end: var(--s3); inset-inline-start: var(--s3); z-index: 2;
+  display: grid; align-content: end; gap: var(--s2); inline-size: min(340px, calc(100% - 2 * var(--s3)));
+  max-block-size: calc(3 * var(--ftoast-h) + 2 * var(--s2)); pointer-events: none;
+}
+/* Inline, the floor's bottom start is the builder's pad: the toasts take the empty top start corner there. */
+.floor--inline .floor__toasts { inset-block-end: auto; inset-block-start: var(--s3); align-content: start; }
+.ftoast {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s2);
+  padding-block: var(--s2); padding-inline: var(--s3) var(--s1); pointer-events: auto;
+  background: var(--surface); color: var(--fg); font-size: var(--t-sm);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--r-md);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 18%, transparent), 0 0 22px color-mix(in oklch, var(--accent) 22%, transparent);
+  animation: ftoast-in 0.24s var(--ease) both; transition: opacity 0.3s;
+}
+.ftoast.is-out { opacity: 0; }
+.ftoast__who { grid-column: 1; display: flex; align-items: center; gap: var(--s1); min-inline-size: 0; block-size: 18px; margin: 0; color: var(--fg-muted); font-size: var(--t-xs); line-height: 1.35; }
+.ftoast__who strong { color: var(--fg); font-weight: var(--w-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
+.ftoast__arrow { color: var(--accent-ink); }
+.ftoast__kind { margin-inline-start: auto; padding-inline-start: var(--s2); white-space: nowrap; }
+.ftoast__sym {
+  inline-size: 18px; block-size: 18px; flex: none; fill: none; stroke: var(--accent-ink); stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 3px color-mix(in oklch, var(--accent) 60%, transparent));
+}
+.ftoast__sym .fillme { fill: var(--accent); fill-opacity: 0.35; }
+.ftoast__msg {
+  grid-column: 1; margin: 0; font-weight: var(--w-medium); line-height: 1.35; overflow: hidden; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.ftoast__msg:empty { display: none; }
+.ftoast__close { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+@keyframes ftoast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ftoast-appear { from { opacity: 0; } }
+/* Light theme: no glow, the console's popover shadow. */
+:root[data-theme="light"] .ftoast { box-shadow: var(--shadow-pop); }
+:root[data-theme="light"] .ftoast__sym { filter: none; }
+
+/* Reduced motion: no sway, flow, flicker, travel or transitions; every state still shows. */
+@media (prefers-reduced-motion: reduce) {
+  .floor .holo-turn, .floor .holo-flow, .floor .holo-ring.is-quiet, .floor .holo-agent.is-needs .holo-halo { animation: none; }
+  .floor .holo-agent, .floor .holo-halo, .floor .holo-cone, .floor .holo-arc, .floor__main, .fcard { transition: none; }
+  .ftoast { animation-name: ftoast-appear; } /* a toast appears and fades; it never slides */
+}
+
+/* The drawing is home (T13): the header's plain lines (a role moved to its backup, a new version) float over it. */
+html.is-floor-full #moves:not(:empty), html.is-floor-full #update:not(:empty) {
+  position: fixed; z-index: 60; inset-inline-start: var(--s5); padding-inline: 0;
+  inline-size: auto; max-inline-size: min(640px, calc(100vw - 2 * var(--s5)));
+}
+html.is-floor-full #moves:not(:empty) { inset-block-start: 112px; }
+html.is-floor-full #update:not(:empty) { inset-block-end: 64px; }
